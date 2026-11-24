@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 import CairnModel
 import CairnLibrary
 import CairnQueue
+import CairnNotifications
 import CairnMetadata
 import CairnPieces
 import CairnImport
@@ -36,11 +37,13 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
 enum AddSheetMode: Identifiable, Hashable {
     case add
     case lookUpAgain(StoredItem)
+    case sharedURL(URL)
 
     var id: String {
         switch self {
         case .add: "add"
         case .lookUpAgain(let stored): "lookup-\(stored.id.uuidString)"
+        case .sharedURL(let url): "shared-\(url.absoluteString)"
         }
     }
 }
@@ -105,6 +108,9 @@ final class AppModel {
     private var reloadTask: Task<Void, Never>?
     private var clippingsReloadTask: Task<Void, Never>?
     private var deepwellReloadTask: Task<Void, Never>?
+    private var pendingSharedURLs: [URL] = []
+    private let deadlineScheduler: DeadlineReminderScheduler
+    private var pendingOpenItemID: UUID?
 
     var location: LibraryLocation? {
         if case .ready(let loc) = phase { loc } else { nil }
@@ -164,7 +170,8 @@ final class AppModel {
         snapshot.items.first { $0.id == id }
     }
 
-    init() {
+    init(deadlineScheduler: DeadlineReminderScheduler = DeadlineReminderScheduler()) {
+        self.deadlineScheduler = deadlineScheduler
         let resolvedClippings = bookmarkStore.resolveClippings()
         self.clippingsFolderURL = resolvedClippings.url
         self.isUsingCustomClippingsBookmark = resolvedClippings.isCustomBookmark
@@ -211,7 +218,10 @@ final class AppModel {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refresh(triggerTMDBRefresh: true) }
+            Task { @MainActor in
+                self?.refresh(triggerTMDBRefresh: true)
+                self?.drainShareInbox()
+            }
         }
         openLibrary()
     }
@@ -235,6 +245,79 @@ final class AppModel {
 
     func openLookUpAgain(for stored: StoredItem) {
         activeAddSheet = .lookUpAgain(stored)
+    }
+
+    func handleIncomingURL(_ url: URL) {
+        if url.scheme?.lowercased() == "cairn" {
+            drainShareInbox()
+            return
+        }
+        if ShareInbox.isHTTPURL(url) {
+            enqueueSharedURL(url)
+            drainShareInbox()
+        }
+    }
+
+    func drainShareInbox() {
+        guard case .ready = phase else { return }
+        let payloads = ShareInbox(directory: SharedConfig.inboxDirectory).drain()
+        for payload in payloads {
+            enqueueSharedURL(payload.url)
+        }
+        presentNextSharedURLIfNeeded()
+    }
+
+    func presentNextSharedURLIfNeeded() {
+        guard case .ready = phase,
+              activeAddSheet == nil,
+              !pendingSharedURLs.isEmpty else {
+            return
+        }
+        let next = pendingSharedURLs.removeFirst()
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        activeAddSheet = .sharedURL(next)
+    }
+
+    private func enqueueSharedURL(_ url: URL) {
+        if case .sharedURL(let current) = activeAddSheet, current == url {
+            return
+        }
+        guard !pendingSharedURLs.contains(url) else { return }
+        pendingSharedURLs.append(url)
+    }
+
+    func openItem(id: UUID) {
+        if phase == .opening {
+            pendingOpenItemID = id
+            return
+        }
+        guard let stored = item(for: id) else { return }
+        switch stored.item.status {
+        case .queued:
+            selectedSection = .queue
+            queuePath = [id]
+        case .inProgress, .paused:
+            selectedSection = .now
+            nowPath = [id]
+        case .done, .dropped:
+            selectedSection = .lookBack
+            lookBackPath = [id]
+        }
+    }
+
+    func reconcileDeadlineReminders() {
+        guard phase != .opening else { return }
+        let items = snapshot.items.map(\.item)
+        let pace = snapshot.config.pace
+        let settings = snapshot.config.deadlineReminders
+        let scheduler = deadlineScheduler
+        Task {
+            _ = try? await scheduler.reconcile(
+                items: items,
+                pace: pace,
+                settings: settings
+            )
+        }
     }
 
     func openLibrary() {
@@ -267,6 +350,12 @@ final class AppModel {
                 startWatcher(at: loc)
                 loadClippings()
                 loadDeepwell()
+                drainShareInbox()
+                reconcileDeadlineReminders()
+                if let pendingID = pendingOpenItemID {
+                    pendingOpenItemID = nil
+                    openItem(id: pendingID)
+                }
                 Task { @MainActor [weak self] in
                     await self?.refreshStaleTMDBItems()
                 }
@@ -300,6 +389,7 @@ final class AppModel {
                     self.loadClippings()
                     self.loadDeepwell()
                 }
+                self.reconcileDeadlineReminders()
                 if triggerTMDBRefresh {
                     await self.refreshStaleTMDBItems()
                 }
@@ -934,6 +1024,12 @@ final class AppModel {
         }
     }
 
+    func rate(stars: Int, for stored: StoredItem) {
+        mutate(stored) { item in
+            try item.rate(stars: stars)
+        }
+    }
+
     func setBoundedRun(_ bounded: Bool, for stored: StoredItem) {
         mutate(stored) { item in
             item.boundedRun = bounded
@@ -989,8 +1085,32 @@ final class AppModel {
             try libraryStore.configStore.save(updatedConfig)
             snapshot.config = updatedConfig
             errorMessage = nil
+            reconcileDeadlineReminders()
         } catch {
             errorMessage = "Could not save pace settings: \(error.localizedDescription)"
+        }
+    }
+
+    func updateDeadlineReminders(_ settings: DeadlineReminderSettings) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        let parsed = DeadlineReminderScheduler.parseTime(settings.time)
+        let sanitized = DeadlineReminderSettings(
+            enabled: settings.enabled,
+            time: DeadlineReminderScheduler.formatTime(hour: parsed.hour, minute: parsed.minute)
+        )
+        guard sanitized != snapshot.config.deadlineReminders else { return }
+        var updatedConfig = snapshot.config
+        updatedConfig.deadlineReminders = sanitized
+        do {
+            try libraryStore.configStore.save(updatedConfig)
+            snapshot.config = updatedConfig
+            errorMessage = nil
+            reconcileDeadlineReminders()
+        } catch {
+            errorMessage = "Could not save deadline reminder settings: \(error.localizedDescription)"
         }
     }
 
@@ -1113,6 +1233,7 @@ final class AppModel {
                 snapshot.queueOrder.removeAll { $0 == updated.id }
             }
             errorMessage = nil
+            reconcileDeadlineReminders()
             refresh()
         } catch {
             errorMessage = error.localizedDescription

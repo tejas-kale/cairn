@@ -86,8 +86,8 @@ struct ItemDetailView: View {
             }
 
             HStack(spacing: 16) {
-                if let rating = item.rating {
-                    RatingRow(rating: rating)
+                RatingRow(rating: item.rating) { stars in
+                    model.rate(stars: stars, for: stored)
                 }
                 if let deadline = item.deadline {
                     Label {
@@ -590,22 +590,25 @@ private struct DeadlineEditorPopover: View {
 }
 
 private struct RatingRow: View {
-    let rating: Rating
+    let rating: Rating?
+    let onRate: (Int) -> Void
 
     var body: some View {
-        let stars = rating.fiveStarValue
-        HStack(spacing: 4) {
+        let stars = rating?.fiveStarValue ?? 0
+        HStack(spacing: 2) {
             ForEach(1...5, id: \.self) { index in
-                Image(systemName: index <= stars ? "star.fill" : "star")
-                    .foregroundStyle(index <= stars ? .yellow : .secondary)
-                    .font(.caption)
-            }
-            if rating.scale != 5 {
-                Text("\(rating.value)/\(rating.scale) on \(rating.origin.displayName)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Button {
+                    onRate(index)
+                } label: {
+                    Image(systemName: index <= stars ? "star.fill" : "star")
+                        .foregroundStyle(index <= stars ? .yellow : .secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(index == 1 ? "Rate 1 star" : "Rate \(index) stars")
             }
         }
+        .font(.callout)
+        .help(rating?.originalDescription ?? "Rate 1 to 5 stars")
     }
 }
 

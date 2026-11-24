@@ -3,12 +3,49 @@ import SwiftUI
 import CairnLibrary
 import CairnModel
 import CairnImport
+import CairnNotifications
 
 struct SettingsView: View {
     let model: AppModel
 
     private var pace: PaceSettings {
         model.snapshot.config.pace
+    }
+
+    private var deadlineReminders: DeadlineReminderSettings {
+        model.snapshot.config.deadlineReminders
+    }
+
+    private var deadlineRemindersEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { deadlineReminders.enabled },
+            set: { newValue in
+                var updated = deadlineReminders
+                updated.enabled = newValue
+                model.updateDeadlineReminders(updated)
+            }
+        )
+    }
+
+    private var deadlineReminderTimeBinding: Binding<Date> {
+        Binding(
+            get: {
+                let (hour, minute) = DeadlineReminderScheduler.parseTime(deadlineReminders.time)
+                return Calendar.current.date(
+                    from: DateComponents(year: 2000, month: 1, day: 1, hour: hour, minute: minute)
+                ) ?? Date()
+            },
+            set: { newDate in
+                let components = Calendar.current.dateComponents([.hour, .minute], from: newDate)
+                let formatted = DeadlineReminderScheduler.formatTime(
+                    hour: components.hour ?? 9,
+                    minute: components.minute ?? 0
+                )
+                var updated = deadlineReminders
+                updated.time = formatted
+                model.updateDeadlineReminders(updated)
+            }
+        )
     }
 
     private func paceBinding(
@@ -70,6 +107,24 @@ struct SettingsView: View {
                 Text("Pace")
             } footer: {
                 Text("Used to work out start-by dates from each item's length. Films and albums always count as 1 day.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Deadline reminders", isOn: deadlineRemindersEnabledBinding)
+                    .disabled(model.phase == .opening)
+
+                DatePicker(
+                    "Reminder time",
+                    selection: deadlineReminderTimeBinding,
+                    displayedComponents: .hourAndMinute
+                )
+                .disabled(model.phase == .opening || !deadlineReminders.enabled)
+            } header: {
+                Text("Deadline Reminders")
+            } footer: {
+                Text("Sends one local Mac notification on each queued item's start-by date. Nothing else notifies.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

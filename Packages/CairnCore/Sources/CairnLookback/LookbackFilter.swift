@@ -31,17 +31,26 @@ public struct LookbackFilter: Hashable, Sendable {
     public var types: Set<ItemType>
     public var showPieces: Bool
     public var query: String
+    /// "Rated N+": keep only completions whose five-star rating is at least this (spec §10).
+    public var minimumRating: Int?
 
     public init(
         yearChoice: LookbackYearChoice = .year(CalendarDate.today().year),
         types: Set<ItemType> = Set(ItemType.allCases),
         showPieces: Bool = true,
-        query: String = ""
+        query: String = "",
+        minimumRating: Int? = nil
     ) {
         self.yearChoice = yearChoice
         self.types = types
         self.showPieces = showPieces
         self.query = query
+        self.minimumRating = minimumRating
+    }
+
+    /// Label for a rating filter choice, such as "Rated 4+".
+    public static func ratedLabel(_ stars: Int) -> String {
+        "Rated \(stars)+"
     }
 
     public var trimmedQuery: String {
@@ -60,6 +69,9 @@ public struct LookbackFilter: Hashable, Sendable {
         if !trimmedQuery.isEmpty {
             count += 1
         }
+        if minimumRating != nil {
+            count += 1
+        }
         return count
     }
 
@@ -72,6 +84,7 @@ public struct LookbackFilter: Hashable, Sendable {
         types = Set(ItemType.allCases)
         showPieces = true
         query = ""
+        minimumRating = nil
     }
 
     public mutating func toggleType(_ type: ItemType) {
@@ -84,6 +97,9 @@ public struct LookbackFilter: Hashable, Sendable {
 
     public func matches(_ completion: LookbackCompletion) -> Bool {
         guard types.contains(completion.itemType) else { return false }
+        if let minimumRating {
+            guard let stars = completion.rating?.fiveStarValue, stars >= minimumRating else { return false }
+        }
         let q = trimmedQuery
         guard !q.isEmpty else { return true }
         if completion.itemTitle.localizedCaseInsensitiveContains(q) {
@@ -97,6 +113,7 @@ public struct LookbackFilter: Hashable, Sendable {
 
     public func matches(_ piece: Piece) -> Bool {
         guard showPieces else { return false }
+        guard minimumRating == nil else { return false }
         let q = trimmedQuery
         guard !q.isEmpty else { return true }
         return piece.title.localizedCaseInsensitiveContains(q)

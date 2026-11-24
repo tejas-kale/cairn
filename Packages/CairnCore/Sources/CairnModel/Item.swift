@@ -231,6 +231,14 @@ public enum Origin: String, Codable, CaseIterable, Hashable, Sendable {
     case cairn
     case goodreads
     case imdb
+
+    public var displayName: String {
+        switch self {
+        case .cairn: "Cairn"
+        case .goodreads: "Goodreads"
+        case .imdb: "IMDb"
+        }
+    }
 }
 
 /// How far an attempt has got, in the item type's unit (spec §3, GLOSSARY.md: Progress).
@@ -316,6 +324,12 @@ public struct Rating: Hashable, Codable, Sendable {
         }
         return value
     }
+
+    /// The imported value on its own scale, such as "8/10 on IMDb"; nil for ratings made in Cairn (spec §10).
+    public var originalDescription: String? {
+        guard origin != .cairn else { return nil }
+        return "\(value)/\(scale) on \(origin.displayName)"
+    }
 }
 
 public enum LengthUnit: String, Codable, CaseIterable, Hashable, Sendable {
@@ -337,6 +351,18 @@ public struct ItemLength: Hashable, Codable, Sendable {
 }
 
 /// Errors thrown by attempt lifecycle mutations on `Item`.
+/// Why a rating could not be set (spec §10).
+public enum RatingError: Error, Equatable, LocalizedError, Sendable {
+    case starsOutOfRange(Int)
+
+    public var errorDescription: String? {
+        switch self {
+        case .starsOutOfRange(let stars):
+            "A rating must be 1 to 5 stars, not \(stars)."
+        }
+    }
+}
+
 public enum AttemptError: Error, Equatable, LocalizedError, Sendable {
     case attemptAlreadyOpen
     case noOpenAttempt
@@ -519,6 +545,14 @@ public struct Item: Hashable, Sendable {
             return boundedRun == true
         }
         return true
+    }
+
+    /// Rates the item on 1 to 5 whole stars from Cairn, replacing any earlier rating (spec §10).
+    public mutating func rate(stars: Int) throws {
+        guard (1...5).contains(stars) else {
+            throw RatingError.starsOutOfRange(stars)
+        }
+        rating = Rating(value: stars, scale: 5, origin: .cairn)
     }
 
     /// Marks a done or dropped item as queued again without starting an attempt (spec §3, §6).

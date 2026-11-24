@@ -896,6 +896,26 @@ private struct LookbackFilterPopover: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
+                sectionHeader("Rating")
+                FlowLayout(spacing: 6) {
+                    FilterChipButton(
+                        title: "Any",
+                        isSelected: filter.minimumRating == nil
+                    ) {
+                        filter.minimumRating = nil
+                    }
+                    ForEach(1...5, id: \.self) { stars in
+                        FilterChipButton(
+                            title: LookbackFilter.ratedLabel(stars),
+                            isSelected: filter.minimumRating == stars
+                        ) {
+                            filter.minimumRating = stars
+                        }
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
                 sectionHeader("Search")
                 HStack(spacing: 6) {
                     TextField("Titles, creators, and sites", text: $filter.query)
