@@ -50,7 +50,16 @@ public actor CoverCache {
         if let cached = cachedData(for: remoteURL) {
             return cached
         }
+        return try await fetchAndCache(remoteURL: remoteURL)
+    }
 
+    /// Re-fetches cover bytes from `remoteURL` and overwrites any cached file on disk.
+    @discardableResult
+    public func refresh(for remoteURL: URL) async throws -> Data {
+        try await fetchAndCache(remoteURL: remoteURL)
+    }
+
+    private func fetchAndCache(remoteURL: URL) async throws -> Data {
         if let existingTask = inFlight[remoteURL] {
             return try await existingTask.value
         }

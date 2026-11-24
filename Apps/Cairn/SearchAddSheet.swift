@@ -216,7 +216,7 @@ struct SearchAddSheet: View {
                 ContentUnavailableView(
                     "Search to add an item",
                     systemImage: "magnifyingglass",
-                    description: Text("Enter a title, ISBN, or link to look it up.")
+                    description: Text("Enter a title or paste an ISBN or link to look it up.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -272,8 +272,8 @@ struct SearchAddSheet: View {
 
             let typeFilter: ItemType? = existingItem.flatMap { stored in
                 switch stored.item.type {
-                case .book, .album, .podcast: stored.item.type
-                default: nil
+                case .book, .film, .series, .album, .podcast: stored.item.type
+                case .course: nil
                 }
             }
 

@@ -14,6 +14,7 @@ public struct LookupCandidate: Identifiable, Hashable, Sendable {
     public var matchSource: String
     public var needsLookup: Bool
     public var boundedRun: Bool?
+    public var refreshed: CalendarDate?
 
     public init(
         type: ItemType,
@@ -26,7 +27,8 @@ public struct LookupCandidate: Identifiable, Hashable, Sendable {
         coverURL: URL? = nil,
         matchSource: String,
         needsLookup: Bool = false,
-        boundedRun: Bool? = nil
+        boundedRun: Bool? = nil,
+        refreshed: CalendarDate? = nil
     ) {
         self.type = type
         self.title = title
@@ -39,6 +41,7 @@ public struct LookupCandidate: Identifiable, Hashable, Sendable {
         self.matchSource = matchSource
         self.needsLookup = needsLookup
         self.boundedRun = boundedRun
+        self.refreshed = refreshed
     }
 
     public var id: String {
@@ -66,6 +69,7 @@ public struct LookupCandidate: Identifiable, Hashable, Sendable {
             length: length,
             ids: ids,
             boundedRun: boundedRun,
+            refreshed: resolvedRefreshed(defaultDate: added),
             added: added,
             reasonAdded: reasonAdded,
             tags: tags,
@@ -84,8 +88,19 @@ public struct LookupCandidate: Identifiable, Hashable, Sendable {
         updated.length = length ?? existing.length
         updated.ids = existing.ids.merging(ids) { _, new in new }
         updated.boundedRun = boundedRun ?? existing.boundedRun
+        updated.refreshed = resolvedRefreshed(defaultDate: .today()) ?? existing.refreshed
         updated.link = link ?? existing.link
         return updated
+    }
+
+    private func resolvedRefreshed(defaultDate: CalendarDate) -> CalendarDate? {
+        if let refreshed {
+            return refreshed
+        }
+        if matchSource == "tmdb" {
+            return defaultDate
+        }
+        return nil
     }
 }
 
@@ -103,12 +118,23 @@ public protocol MetadataSource: Sendable {
 
     func search(query: String) async throws -> [LookupCandidate]
     func lookup(id: String) async throws -> LookupCandidate?
+    func lookup(candidate: LookupCandidate) async throws -> LookupCandidate?
     func resolve(query: String) async throws -> MetadataSearchResult
 }
 
 extension MetadataSource {
     public func resolve(query: String) async throws -> MetadataSearchResult {
         .candidates(try await search(query: query))
+    }
+
+    public func lookup(candidate: LookupCandidate) async throws -> LookupCandidate? {
+        for key in candidate.ids.keys.sorted() {
+            if let value = candidate.ids[key],
+               let hydrated = try await lookup(id: value) {
+                return hydrated
+            }
+        }
+        return nil
     }
 }
 
@@ -140,9 +166,16 @@ public actor MetadataSearchCoordinator {
                 let result = try await source.resolve(query: trimmed)
                 switch result {
                 case .directMatch(let candidate):
+                    if let typeFilter, candidate.type != typeFilter {
+                        continue
+                    }
                     return .directMatch(try await hydrateIfNeeded(candidate))
                 case .candidates(let items):
-                    allCandidates.append(contentsOf: items)
+                    if let typeFilter {
+                        allCandidates.append(contentsOf: items.filter { $0.type == typeFilter })
+                    } else {
+                        allCandidates.append(contentsOf: items)
+                    }
                 }
             } catch {
                 if firstError == nil {
@@ -157,18 +190,12 @@ public actor MetadataSearchCoordinator {
         return .candidates(allCandidates)
     }
 
-    /// Calls `lookup(id:)` on the candidate's `matchSource` when `needsLookup` is `true`.
+    /// Calls `lookup(candidate:)` on the candidate's `matchSource` when `needsLookup` is `true`.
     public func hydrateIfNeeded(_ candidate: LookupCandidate) async throws -> LookupCandidate {
         guard candidate.needsLookup else { return candidate }
         guard let source = sources.first(where: { $0.id == candidate.matchSource }) else {
             return candidate
         }
-        for key in candidate.ids.keys.sorted() {
-            if let value = candidate.ids[key],
-               let hydrated = try await source.lookup(id: value) {
-                return hydrated
-            }
-        }
-        return candidate
+        return try await source.lookup(candidate: candidate) ?? candidate
     }
 }

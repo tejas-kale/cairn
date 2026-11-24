@@ -39,6 +39,15 @@ targets:
         INFOPLIST_FILE: Apps/Cairn/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    preBuildScripts:
+      - name: Check TMDB API Key
+        basedOnDependencyAnalysis: false
+        script: |
+          KEY=$(printf '%s' "${TMDB_API_KEY:-}" | tr -d '[:space:]')
+          if [ -z "$KEY" ] || [ "$KEY" = "your-tmdb-api-key" ]; then
+            echo "error: TMDB_API_KEY is missing or placeholder. Copy Config/Local.xcconfig.example to Config/Local.xcconfig and set TMDB_API_KEY." >&2
+            exit 1
+          fi
     entitlements:
       path: Apps/Cairn/Cairn.entitlements
       properties:

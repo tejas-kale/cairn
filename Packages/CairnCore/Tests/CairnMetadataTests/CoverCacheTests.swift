@@ -68,6 +68,28 @@ final class CoverCacheTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: cachedFileURL.path))
     }
 
+    func testRefreshOverwritesExistingCachedBytes() async throws {
+        let posterURL = URL(string: "https://image.tmdb.org/t/p/w342/edv5CZvWj09upOsy2Y6IwDhK8bt.jpg")!
+        let firstBytes = Data([0x01, 0x02, 0x03])
+        let secondBytes = Data([0x04, 0x05, 0x06])
+        let counter = FetchCounter()
+
+        let mock = MockHTTPFetcher { request in
+            let payload = counter.increment() == 1 ? firstBytes : secondBytes
+            return (payload, MockHTTPFetcher.okResponse(url: request.url!))
+        }
+
+        let cache = CoverCache(directoryURL: tempCacheDir, fetcher: mock)
+        let initial = try await cache.data(for: posterURL)
+        XCTAssertEqual(initial, firstBytes)
+
+        let refreshed = try await cache.refresh(for: posterURL)
+        XCTAssertEqual(refreshed, secondBytes)
+        let cached = await cache.cachedData(for: posterURL)
+        XCTAssertEqual(cached, secondBytes)
+        XCTAssertEqual(mock.recordedRequests.count, 2)
+    }
+
     func testDeterministicCacheKeyForSameURL() async {
         let cache = CoverCache(directoryURL: tempCacheDir)
         let url = URL(string: "https://covers.openlibrary.org/b/olid/OL7353617M-M.jpg")!

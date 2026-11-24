@@ -61,6 +61,7 @@ final class AppModel {
     let rateLimiter: RateLimiter
     let coverCache: CoverCache
     let searchCoordinator: MetadataSearchCoordinator
+    private let tmdbClient: TMDBClient?
 
     private let folderStore = LibraryFolderStore()
     private var libraryStore: LibraryStore?
@@ -68,6 +69,7 @@ final class AppModel {
     private var identityObserver: NSObjectProtocol?
     private var activeObserver: NSObjectProtocol?
     private var opening = false
+    private var isRefreshingTMDB = false
     private var reloadTask: Task<Void, Never>?
 
     var location: LibraryLocation? {
@@ -99,11 +101,19 @@ final class AppModel {
         let limiter = RateLimiter()
         self.rateLimiter = limiter
         self.coverCache = CoverCache(rateLimiter: limiter)
-        self.searchCoordinator = MetadataSearchCoordinator(sources: [
+        var sources: [any MetadataSource] = [
             OpenLibraryClient(rateLimiter: limiter),
             MusicBrainzClient(rateLimiter: limiter),
             PodcastClient(rateLimiter: limiter),
-        ])
+        ]
+        if let tmdbKey = Self.configuredTMDBAPIKey() {
+            let tmdb = TMDBClient(apiKey: tmdbKey, rateLimiter: limiter)
+            self.tmdbClient = tmdb
+            sources.append(tmdb)
+        } else {
+            self.tmdbClient = nil
+        }
+        self.searchCoordinator = MetadataSearchCoordinator(sources: sources)
 
         identityObserver = NotificationCenter.default.addObserver(
             forName: .NSUbiquityIdentityDidChange,
@@ -117,9 +127,22 @@ final class AppModel {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            Task { @MainActor in self?.refresh(triggerTMDBRefresh: true) }
         }
         openLibrary()
+    }
+
+    private static func configuredTMDBAPIKey(bundle: Bundle = .main) -> String? {
+        guard let raw = bundle.object(forInfoDictionaryKey: "TMDBAPIKey") as? String else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed != "$(TMDB_API_KEY)",
+              trimmed != "your-tmdb-api-key" else {
+            return nil
+        }
+        return trimmed
     }
 
     func openAddSheet() {
@@ -156,11 +179,14 @@ final class AppModel {
                 libraryStore = LibraryStore(root: loc.url)
                 snapshot = snap
                 startWatcher(at: loc)
+                Task { @MainActor [weak self] in
+                    await self?.refreshStaleTMDBItems()
+                }
             }
         }
     }
 
-    func refresh() {
+    func refresh(triggerTMDBRefresh: Bool = false) {
         guard let libraryStore else { return }
         reloadTask?.cancel()
         reloadTask = Task { @MainActor [weak self] in
@@ -176,7 +202,52 @@ final class AppModel {
                 if self.errorMessage?.hasPrefix("Refresh failed:") == true {
                     self.errorMessage = nil
                 }
+                if triggerTMDBRefresh {
+                    await self.refreshStaleTMDBItems()
+                }
             }
+        }
+    }
+
+    func refreshStaleTMDBItems() async {
+        guard let libraryStore, let tmdbClient, !isRefreshingTMDB else { return }
+        isRefreshingTMDB = true
+        defer { isRefreshingTMDB = false }
+
+        let today = CalendarDate.today()
+        let staleItems = snapshot.items.filter { TMDBRefreshPolicy.needsRefresh(item: $0.item, asOf: today) }
+        guard !staleItems.isEmpty else { return }
+
+        var didUpdateAny = false
+        for stored in staleItems {
+            guard let tmdbID = stored.item.ids["tmdb"], !tmdbID.isEmpty else { continue }
+            do {
+                guard let candidate = try await tmdbClient.lookup(id: tmdbID, type: stored.item.type) else {
+                    continue
+                }
+                if let coverURL = candidate.coverURL {
+                    let cache = coverCache
+                    Task { _ = try? await cache.refresh(for: coverURL) }
+                }
+                let current = snapshot.items.first(where: { $0.id == stored.id }) ?? stored
+                let updatedItem = candidate.applyingMatch(to: current.item)
+                let updatedDoc = ItemDocument(item: updatedItem, body: current.document.body)
+                try libraryStore.updateItem(updatedDoc, at: current.url)
+                if let index = snapshot.items.firstIndex(where: { $0.id == current.id }) {
+                    snapshot.items[index] = StoredItem(
+                        document: updatedDoc,
+                        url: current.url,
+                        relativePath: current.relativePath
+                    )
+                }
+                didUpdateAny = true
+            } catch {
+                continue
+            }
+        }
+
+        if didUpdateAny {
+            refresh()
         }
     }
 
