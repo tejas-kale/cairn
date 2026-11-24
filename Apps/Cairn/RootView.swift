@@ -34,7 +34,9 @@ struct RootView: View {
                 .help("Add an item by search, ISBN, or by hand")
             }
         }
-        .sheet(item: $model.activeAddSheet) { mode in
+        .sheet(item: $model.activeAddSheet, onDismiss: {
+            model.presentNextSharedURLIfNeeded()
+        }) { mode in
             SearchAddSheet(model: model, mode: mode)
         }
         .sheet(item: $model.activeReviewSheet) { sheet in
