@@ -67,6 +67,10 @@ final class PieceMergerTests: XCTestCase {
         let essay = byTitle["Shared Essay"]
         XCTAssertEqual(essay?.finishedAt, CalendarDate(year: 2026, month: 11, day: 10))
         XCTAssertEqual(essay?.origin, .deepwell(itemID: "1", url: dwURL))
+        // The merged piece keeps both sources, so the look-back can open the clipping note and open in Deepwell.
+        XCTAssertEqual(essay?.origins, [.deepwell(itemID: "1", url: dwURL), .clippings(clipURL)])
+        XCTAssertEqual(essay?.sourceNames, "Deepwell, Clippings")
+        XCTAssertEqual(clipEarlier.sourceNames, "Clippings")
 
         let video = byTitle["Another Video"]
         XCTAssertEqual(video?.finishedAt, CalendarDate(year: 2026, month: 11, day: 18))

@@ -65,6 +65,9 @@ public enum PieceMerger {
         let preferred = group.first(where: { $0.origin.isDeepwell }) ?? group[0]
         var merged = preferred
         merged.finishedAt = earliestFinish
+        for origin in group.flatMap(\.origins) where !merged.origins.contains(origin) {
+            merged.origins.append(origin)
+        }
         if merged.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let betterTitle = group.first(where: { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?.title {
             merged.title = betterTitle
