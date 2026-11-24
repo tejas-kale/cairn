@@ -832,6 +832,12 @@ final class AppModel {
         }
     }
 
+    func rate(stars: Int, for stored: StoredItem) {
+        mutate(stored) { item in
+            try item.rate(stars: stars)
+        }
+    }
+
     func setBoundedRun(_ bounded: Bool, for stored: StoredItem) {
         mutate(stored) { item in
             item.boundedRun = bounded
