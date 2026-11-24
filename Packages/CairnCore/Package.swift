@@ -30,6 +30,10 @@ let package = Package(
         .testTarget(name: "CairnMetadataTests", dependencies: ["CairnMetadata", "CairnModel"]),
         .testTarget(name: "CairnPiecesTests", dependencies: ["CairnPieces", "CairnModel", "CairnLibrary"]),
         .testTarget(name: "CairnLookbackTests", dependencies: ["CairnLookback", "CairnModel"]),
-        .testTarget(name: "CairnImportTests", dependencies: ["CairnImport", "CairnModel", "CairnLibrary", "CairnMetadata", "CairnQueue"]),
+        .testTarget(
+            name: "CairnImportTests",
+            dependencies: ["CairnImport", "CairnModel", "CairnLibrary", "CairnMetadata", "CairnQueue"],
+            resources: [.copy("Fixtures")]
+        ),
     ]
 )

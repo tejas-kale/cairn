@@ -909,7 +909,7 @@ final class AppModel {
         guard !isImporting else { return false }
         let panel = NSOpenPanel()
         panel.title = "Import IMDb CSVs"
-        panel.message = "Choose watchlist.csv, ratings.csv and checkins.csv (any you have), or the folder that holds them."
+        panel.message = "Choose your IMDb watchlist, ratings and check-ins CSVs (any you have), or the folder that holds them."
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
@@ -934,11 +934,41 @@ final class AppModel {
             return
         }
 
-        let importer = IMDbImporter(libraryStore: libraryStore, tmdbClient: tmdbClient)
-        await runImport(serviceName: "IMDb", libraryRoot: libraryStore.root) { onProgress in
+        let export: IMDbExport
+        do {
             let accessed = urls.filter { $0.startAccessingSecurityScopedResource() }
             defer { accessed.forEach { $0.stopAccessingSecurityScopedResource() } }
-            return try await importer.importFiles(at: urls, onProgress: onProgress)
+            let files = try IMDbExport.readFiles(from: urls)
+            var choices: [URL: IMDbFileKind] = [:]
+            for file in files where file.classification == .ambiguous {
+                if let kind = askWatchlistOrCheckins(for: file.url) {
+                    choices[file.url] = kind
+                }
+            }
+            export = try IMDbExport(files: files, choices: choices)
+        } catch {
+            errorMessage = "IMDb import failed: \(error.localizedDescription)"
+            return
+        }
+
+        let importer = IMDbImporter(libraryStore: libraryStore, tmdbClient: tmdbClient)
+        await runImport(serviceName: "IMDb", libraryRoot: libraryStore.root) { onProgress in
+            try await importer.importExport(export, onProgress: onProgress)
+        }
+    }
+
+    /// IMDb's watchlist and check-ins exports share a header, so a file with IMDb's random name needs the owner to say which.
+    private func askWatchlistOrCheckins(for url: URL) -> IMDbFileKind? {
+        let alert = NSAlert()
+        alert.messageText = "Is this your Watchlist or your Check-ins?"
+        alert.informativeText = "\(url.lastPathComponent) could be either IMDb export."
+        alert.addButton(withTitle: "Watchlist")
+        alert.addButton(withTitle: "Check-ins")
+        alert.addButton(withTitle: "Skip File")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .watchlist
+        case .alertSecondButtonReturn: return .checkins
+        default: return nil
         }
     }
 

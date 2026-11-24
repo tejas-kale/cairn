@@ -4,93 +4,6 @@ import CairnLibrary
 import CairnMetadata
 import CairnQueue
 
-public enum IMDbImportError: Error, Equatable, LocalizedError, Sendable {
-    case noRecognizedCSVFiles
-
-    public var errorDescription: String? {
-        switch self {
-        case .noRecognizedCSVFiles:
-            "No IMDb export was found. Choose watchlist.csv, ratings.csv or checkins.csv."
-        }
-    }
-}
-
-/// The CSV files of one IMDb export. Every file is optional (spec §6).
-public struct IMDbExport: Equatable, Sendable {
-    public var watchlist: String?
-    public var ratings: String?
-    public var checkins: String?
-
-    public init(watchlist: String? = nil, ratings: String? = nil, checkins: String? = nil) {
-        self.watchlist = watchlist
-        self.ratings = ratings
-        self.checkins = checkins
-    }
-
-    public var isEmpty: Bool {
-        watchlist == nil && ratings == nil && checkins == nil
-    }
-
-    /// Reads `watchlist.csv`, `ratings.csv` and `checkins.csv` from the chosen files or folders.
-    /// Other files are ignored, and any of the three may be missing.
-    public static func load(from urls: [URL], fileManager fm: FileManager = .default) throws -> IMDbExport {
-        var export = IMDbExport()
-        for url in expandFolders(urls, fileManager: fm) {
-            guard let kind = FileKind(fileName: url.lastPathComponent) else { continue }
-            let data = try CoordinatedFile.read(url)
-            guard let text = String(data: data, encoding: .utf8) else {
-                throw CSVParserError.invalidUTF8
-            }
-            switch kind {
-            case .watchlist: export.watchlist = text
-            case .ratings: export.ratings = text
-            case .checkins: export.checkins = text
-            }
-        }
-        if export.isEmpty {
-            throw IMDbImportError.noRecognizedCSVFiles
-        }
-        return export
-    }
-
-    enum FileKind {
-        case watchlist
-        case ratings
-        case checkins
-
-        init?(fileName: String) {
-            let name = fileName.lowercased()
-            guard name.hasSuffix(".csv") else { return nil }
-            let stem = String(name.dropLast(4))
-                .replacingOccurrences(of: "-", with: "")
-                .replacingOccurrences(of: "_", with: "")
-                .replacingOccurrences(of: " ", with: "")
-            // Browsers add " (1)" and the like to repeated downloads.
-            let base = stem.replacingOccurrences(of: #"\(\d+\)$"#, with: "", options: .regularExpression)
-            switch base {
-            case "watchlist": self = .watchlist
-            case "ratings": self = .ratings
-            case "checkins": self = .checkins
-            default: return nil
-            }
-        }
-    }
-
-    private static func expandFolders(_ urls: [URL], fileManager fm: FileManager) -> [URL] {
-        var result: [URL] = []
-        for url in urls {
-            var isDirectory: ObjCBool = false
-            if fm.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                let children = (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
-                result.append(contentsOf: children.sorted { $0.lastPathComponent < $1.lastPathComponent })
-            } else {
-                result.append(url)
-            }
-        }
-        return result
-    }
-}
-
 /// Imports IMDb CSV exports (`watchlist.csv`, `ratings.csv`, `checkins.csv`) into Cairn's library and
 /// `Imports/imdb-<date>.yaml` review list (spec §6).
 ///
@@ -215,8 +128,14 @@ public struct IMDbImporter: Sendable {
         at urls: [URL],
         onProgress: (@Sendable (ImportProgress) -> Void)? = nil
     ) async throws -> IMDbImportReport {
-        let export = try IMDbExport.load(from: urls)
-        return try await importCSVs(
+        try await importExport(try IMDbExport.load(from: urls), onProgress: onProgress)
+    }
+
+    public func importExport(
+        _ export: IMDbExport,
+        onProgress: (@Sendable (ImportProgress) -> Void)? = nil
+    ) async throws -> IMDbImportReport {
+        try await importCSVs(
             watchlist: export.watchlist,
             ratings: export.ratings,
             checkins: export.checkins,
