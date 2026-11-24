@@ -14,6 +14,7 @@ struct ItemDetailView: View {
     @State private var showingSeasonPopover = false
     @State private var showingFinishPopover = false
     @State private var showingDropPopover = false
+    @State private var showingDeadlinePopover = false
 
     private var stored: StoredItem? {
         model.item(for: itemID)
@@ -28,6 +29,8 @@ struct ItemDetailView: View {
                         headerSection(stored: stored)
                         Divider()
                         actionsSection(stored: stored)
+                        Divider()
+                        deadlineSection(stored: stored)
                         Divider()
                         metadataSection(stored: stored)
                         Divider()
@@ -88,7 +91,7 @@ struct ItemDetailView: View {
                 }
                 if let deadline = item.deadline {
                     Label {
-                        Text(deadlineText(deadline))
+                        Text(deadlineSummaryText(deadline, for: item))
                     } icon: {
                         Image(systemName: "calendar.badge.clock")
                     }
@@ -276,6 +279,92 @@ struct ItemDetailView: View {
     }
 
     @ViewBuilder
+    private func deadlineSection(stored: StoredItem) -> some View {
+        let item = stored.item
+        let pace = model.snapshot.config.pace
+        let today = CalendarDate.today()
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Deadline")
+                    .font(.headline)
+
+                Spacer()
+
+                if item.deadline != nil {
+                    Button("Edit") {
+                        showingDeadlinePopover = true
+                    }
+                    .buttonStyle(.bordered)
+                    .popover(isPresented: $showingDeadlinePopover) {
+                        DeadlineEditorPopover(existing: item.deadline) { newDate, note in
+                            model.setDeadline(date: newDate, note: note, for: stored)
+                        }
+                    }
+
+                    Button("Clear", role: .destructive) {
+                        model.clearDeadline(for: stored)
+                    }
+                    .buttonStyle(.bordered)
+                } else {
+                    Button {
+                        showingDeadlinePopover = true
+                    } label: {
+                        Label("Set Deadline", systemImage: "calendar.badge.plus")
+                    }
+                    .buttonStyle(.bordered)
+                    .popover(isPresented: $showingDeadlinePopover) {
+                        DeadlineEditorPopover(existing: nil) { newDate, note in
+                            model.setDeadline(date: newDate, note: note, for: stored)
+                        }
+                    }
+                }
+            }
+
+            if let deadline = item.deadline {
+                let isMissed = deadline.date < today && item.status != .done && item.status != .dropped
+                let startBy = DeadlineEngine.startByDate(for: item, pace: pace)
+                let daysNeeded = DeadlineEngine.daysRequired(for: item, pace: pace)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text("Finish by \(deadline.date.isoString)")
+                            .font(.callout.weight(.medium))
+
+                        if let note = deadline.note, !note.isEmpty {
+                            Text("(\(note))")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if isMissed {
+                            Text("missed")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.orange.opacity(0.16), in: Capsule())
+                        }
+                    }
+
+                    if let startBy {
+                        Text("Start-by date: \(startBy.isoString) (\(daysNeeded) \(daysNeeded == 1 ? "day" : "days") at your pace + \(DeadlineEngine.slackDays) days' slack)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+            } else {
+                Text("No deadline set.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func metadataSection(stored: StoredItem) -> some View {
         let item = stored.item
         VStack(alignment: .leading, spacing: 10) {
@@ -443,11 +532,60 @@ struct ItemDetailView: View {
         }
     }
 
-    private func deadlineText(_ deadline: Deadline) -> String {
+    private func deadlineSummaryText(_ deadline: Deadline, for item: Item) -> String {
+        var parts = ["Deadline: \(deadline.date.isoString)"]
         if let note = deadline.note, !note.isEmpty {
-            return "Deadline: \(deadline.date.isoString) (\(note))"
+            parts.append("(\(note))")
         }
-        return "Deadline: \(deadline.date.isoString)"
+        if let startBy = DeadlineEngine.startByDate(for: item, pace: model.snapshot.config.pace) {
+            parts.append("· Start by \(startBy.isoString)")
+        }
+        return parts.joined(separator: " ")
+    }
+}
+
+private struct DeadlineEditorPopover: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let existing: Deadline?
+    let onSave: (CalendarDate, String?) -> Void
+
+    @State private var chosenDate: Date
+    @State private var noteText: String
+
+    init(existing: Deadline?, onSave: @escaping (CalendarDate, String?) -> Void) {
+        self.existing = existing
+        self.onSave = onSave
+        let initialDate = existing?.date.date()
+            ?? Calendar.current.date(byAdding: .day, value: 14, to: Date())
+            ?? Date()
+        _chosenDate = State(initialValue: initialDate)
+        _noteText = State(initialValue: existing?.note ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(existing == nil ? "Set deadline" : "Edit deadline")
+                .font(.headline)
+
+            DatePicker("Finish by", selection: $chosenDate, displayedComponents: .date)
+                .datePickerStyle(.compact)
+
+            TextField("Note (optional, e.g. book club)", text: $noteText)
+                .textFieldStyle(.roundedBorder)
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Save") {
+                    onSave(CalendarDate(date: chosenDate), noteText)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(14)
+        .frame(width: 280)
     }
 }
 

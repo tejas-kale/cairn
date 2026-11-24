@@ -101,6 +101,26 @@ final class AppModel {
         )
     }
 
+    func liftedQueueEntries(
+        typeFilter: ItemType? = nil,
+        today: CalendarDate = .today()
+    ) -> [LiftedQueueItem<StoredItem>] {
+        DeadlineEngine.liftedItems(
+            from: queuedEntries(typeFilter: typeFilter),
+            pace: snapshot.config.pace,
+            today: today,
+            item: \.item
+        )
+    }
+
+    func missedDeadlineItems(today: CalendarDate = .today()) -> [StoredItem] {
+        DeadlineEngine.missedDeadlineItems(
+            from: snapshot.items,
+            today: today,
+            item: \.item
+        )
+    }
+
     var ignoredIDCount: Int {
         snapshot.config.ignoredIDCount
     }
@@ -495,6 +515,60 @@ final class AppModel {
     func setBoundedRun(_ bounded: Bool, for stored: StoredItem) {
         mutate(stored) { item in
             item.boundedRun = bounded
+        }
+    }
+
+    func setDeadline(date: CalendarDate, note: String?, for stored: StoredItem) {
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedNote = trimmedNote?.isEmpty == false ? trimmedNote : nil
+        mutate(stored) { item in
+            item.deadline = Deadline(date: date, note: normalizedNote)
+        }
+    }
+
+    func clearDeadline(for stored: StoredItem) {
+        mutate(stored) { item in
+            item.deadline = nil
+        }
+    }
+
+    func keepMissedDeadline(for stored: StoredItem) {
+        mutate(stored) { item in
+            DeadlineEngine.keepMissedDeadline(&item)
+        }
+    }
+
+    func updateMissedDeadline(for stored: StoredItem, to newDate: CalendarDate) {
+        mutate(stored) { item in
+            DeadlineEngine.updateDeadline(&item, to: newDate)
+        }
+    }
+
+    func dropMissedDeadline(for stored: StoredItem, on date: CalendarDate = .today()) {
+        mutate(stored) { item in
+            try DeadlineEngine.dropMissedDeadline(&item, on: date)
+        }
+    }
+
+    func updatePace(_ pace: PaceSettings) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        let sanitized = PaceSettings(
+            pagesPerDay: max(1, pace.pagesPerDay),
+            episodesPerDay: max(1, pace.episodesPerDay),
+            lessonsPerTwoDays: max(1, pace.lessonsPerTwoDays)
+        )
+        guard sanitized != snapshot.config.pace else { return }
+        var updatedConfig = snapshot.config
+        updatedConfig.pace = sanitized
+        do {
+            try libraryStore.configStore.save(updatedConfig)
+            snapshot.config = updatedConfig
+            errorMessage = nil
+        } catch {
+            errorMessage = "Could not save pace settings: \(error.localizedDescription)"
         }
     }
 
