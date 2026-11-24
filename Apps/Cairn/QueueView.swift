@@ -5,6 +5,20 @@ import CairnModel
 
 struct QueueView: View {
     let model: AppModel
+    @Environment(\.undoManager) private var undoManager
+    @State private var selectedItemID: UUID?
+
+    private var selectedItem: StoredItem? {
+        guard let selectedItemID else { return nil }
+        return model.queuedItems.first { $0.id == selectedItemID }
+    }
+
+    private func delete(_ item: StoredItem) {
+        if selectedItemID == item.id {
+            selectedItemID = nil
+        }
+        model.deleteItem(item, undoManager: undoManager)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,8 +67,9 @@ struct QueueView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(model.queuedItems) { stored in
+                List(model.queuedItems, id: \.id, selection: $selectedItemID) { stored in
                     QueueItemRow(stored: stored)
+                        .tag(stored.id)
                         .contextMenu {
                             Button("Open in Editor") {
                                 NSWorkspace.shared.open(stored.url)
@@ -62,9 +77,32 @@ struct QueueView: View {
                             Button("Reveal in Finder") {
                                 NSWorkspace.shared.activateFileViewerSelecting([stored.url])
                             }
+                            Divider()
+                            Button("Delete", role: .destructive) {
+                                delete(stored)
+                            }
                         }
                 }
                 .listStyle(.inset)
+                .onDeleteCommand {
+                    if let selectedItem {
+                        delete(selectedItem)
+                    }
+                }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button(role: .destructive) {
+                    if let selectedItem {
+                        delete(selectedItem)
+                    }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(selectedItem == nil)
+                .help("Delete selected item")
             }
         }
     }
