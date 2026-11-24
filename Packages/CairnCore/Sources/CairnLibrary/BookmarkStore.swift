@@ -75,6 +75,15 @@ public final class BookmarkStore: @unchecked Sendable {
             .appendingPathComponent("Clippings", isDirectory: true)
     }
 
+    /// Default iCloud Drive › Deepwell Documents path (`~/Library/Mobile Documents/iCloud~com~tejaskale~deepwell/Documents`).
+    public static func makeDefaultDeepwellURL() -> URL {
+        realUserHomeDirectory()
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Mobile Documents", isDirectory: true)
+            .appendingPathComponent("iCloud~com~tejaskale~deepwell", isDirectory: true)
+            .appendingPathComponent("Documents", isDirectory: true)
+    }
+
     private static func realUserHomeDirectory() -> URL {
         if let pw = getpwuid(getuid()), let homeCStr = pw.pointee.pw_dir {
             let path = String(cString: homeCStr)
@@ -140,5 +149,9 @@ public final class BookmarkStore: @unchecked Sendable {
             isCustomBookmark: false,
             isSecurityScoped: false
         )
+    }
+
+    public func resolveDeepwell() -> ResolvedBookmark? {
+        resolve(.deepwell)
     }
 }

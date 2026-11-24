@@ -63,6 +63,9 @@ final class AppModel {
     private(set) var clippingsFolderURL: URL
     private(set) var isUsingCustomClippingsBookmark: Bool
     private(set) var clippingsStatusMessage: String?
+    private(set) var deepwellFolderURL: URL?
+    private(set) var isUsingCustomDeepwellBookmark: Bool
+    private(set) var deepwellStatusMessage: String?
     private(set) var errorMessage: String?
     var selectedSection: SidebarSection = .queue
     var queuePath: [UUID] = []
@@ -90,12 +93,18 @@ final class AppModel {
     private var clippingsWatcher: ClippingsWatcher?
     private var clippingsAccess: SecurityScopedAccess?
     private var watchedClippingsURL: URL?
+    private var deepwellWatcher: DeepwellWatcher?
+    private var deepwellAccess: SecurityScopedAccess?
+    private var watchedDeepwellURL: URL?
+    private var clippingsPieces: [Piece] = []
+    private var deepwellPieces: [Piece] = []
     private var identityObserver: NSObjectProtocol?
     private var activeObserver: NSObjectProtocol?
     private var opening = false
     private var isRefreshingTMDB = false
     private var reloadTask: Task<Void, Never>?
     private var clippingsReloadTask: Task<Void, Never>?
+    private var deepwellReloadTask: Task<Void, Never>?
 
     var location: LibraryLocation? {
         if case .ready(let loc) = phase { loc } else { nil }
@@ -159,6 +168,9 @@ final class AppModel {
         let resolvedClippings = bookmarkStore.resolveClippings()
         self.clippingsFolderURL = resolvedClippings.url
         self.isUsingCustomClippingsBookmark = resolvedClippings.isCustomBookmark
+        let resolvedDeepwell = bookmarkStore.resolveDeepwell()
+        self.deepwellFolderURL = resolvedDeepwell?.url
+        self.isUsingCustomDeepwellBookmark = resolvedDeepwell?.isCustomBookmark ?? false
 
         let limiter = RateLimiter()
         self.rateLimiter = limiter
@@ -254,6 +266,7 @@ final class AppModel {
                 pendingReviewLists = pending
                 startWatcher(at: loc)
                 loadClippings()
+                loadDeepwell()
                 Task { @MainActor [weak self] in
                     await self?.refreshStaleTMDBItems()
                 }
@@ -285,6 +298,7 @@ final class AppModel {
                 }
                 if snap.config.siteLists != previousSiteLists {
                     self.loadClippings()
+                    self.loadDeepwell()
                 }
                 if triggerTMDBRefresh {
                     await self.refreshStaleTMDBItems()
@@ -554,6 +568,31 @@ final class AppModel {
         loadClippings()
     }
 
+    func setDeepwellFolder(_ url: URL) {
+        let tempAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if tempAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            try bookmarkStore.saveBookmark(for: url, key: .deepwell)
+            resetDeepwellWatcherAndAccess()
+            loadDeepwell()
+        } catch {
+            deepwellStatusMessage = "Could not save folder permission: \(error.localizedDescription)"
+        }
+    }
+
+    func clearDeepwellFolder() {
+        deepwellReloadTask?.cancel()
+        bookmarkStore.clearBookmark(for: .deepwell)
+        resetDeepwellWatcherAndAccess()
+        deepwellFolderURL = nil
+        isUsingCustomDeepwellBookmark = false
+        deepwellStatusMessage = nil
+        deepwellPieces = []
+        pieces = PieceMerger.merge(clippingsPieces, deepwellPieces)
+    }
+
     func updateSiteLists(_ siteLists: SiteLists) {
         guard let libraryStore else {
             errorMessage = "The library is still opening."
@@ -566,6 +605,7 @@ final class AppModel {
             snapshot.config = updatedConfig
             errorMessage = nil
             loadClippings()
+            loadDeepwell()
         } catch {
             errorMessage = "Could not save site lists: \(error.localizedDescription)"
         }
@@ -592,18 +632,65 @@ final class AppModel {
             guard let self, !Task.isCancelled else { return }
             switch result {
             case .success(let loaded):
-                self.pieces = loaded
+                self.clippingsPieces = loaded
                 self.clippingsStatusMessage = nil
             case .failure(let error as CocoaError) where error.code == .fileReadNoPermission:
-                self.pieces = []
+                self.clippingsPieces = []
                 self.clippingsStatusMessage = "Choose the Clippings folder in Settings to grant read access."
             case .failure(let error as CocoaError) where error.code == .fileReadNoSuchFile:
-                self.pieces = []
+                self.clippingsPieces = []
                 self.clippingsStatusMessage = "Folder not found: \(resolved.url.path)"
             case .failure(let error):
-                self.pieces = []
+                self.clippingsPieces = []
                 self.clippingsStatusMessage = "Could not read Clippings: \(error.localizedDescription)"
             }
+            self.pieces = PieceMerger.merge(self.clippingsPieces, self.deepwellPieces)
+        }
+    }
+
+    func loadDeepwell() {
+        deepwellReloadTask?.cancel()
+        guard let resolved = bookmarkStore.resolveDeepwell() else {
+            resetDeepwellWatcherAndAccess()
+            deepwellFolderURL = nil
+            isUsingCustomDeepwellBookmark = false
+            deepwellStatusMessage = nil
+            deepwellPieces = []
+            pieces = PieceMerger.merge(clippingsPieces, deepwellPieces)
+            return
+        }
+
+        deepwellFolderURL = resolved.url
+        isUsingCustomDeepwellBookmark = resolved.isCustomBookmark
+
+        if watchedDeepwellURL != resolved.url {
+            resetDeepwellWatcherAndAccess()
+            deepwellAccess = resolved.startAccessing()
+            watchedDeepwellURL = resolved.url
+            startDeepwellWatcher(at: resolved.url)
+        }
+
+        let siteLists = snapshot.config.siteLists
+        deepwellReloadTask = Task { @MainActor [weak self] in
+            let result: Result<[Piece], Error> = await Task.detached {
+                Result { try DeepwellReader.readAll(in: resolved.url, siteLists: siteLists) }
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            switch result {
+            case .success(let loaded):
+                self.deepwellPieces = loaded
+                self.deepwellStatusMessage = nil
+            case .failure(let error as CocoaError) where error.code == .fileReadNoPermission:
+                self.deepwellPieces = []
+                self.deepwellStatusMessage = "Choose Deepwell's library folder in Settings to grant read access."
+            case .failure(let error as CocoaError) where error.code == .fileReadNoSuchFile:
+                self.deepwellPieces = []
+                self.deepwellStatusMessage = "Folder not found: \(resolved.url.path)"
+            case .failure(let error):
+                self.deepwellPieces = []
+                self.deepwellStatusMessage = "Could not read Deepwell library: \(error.localizedDescription)"
+            }
+            self.pieces = PieceMerger.merge(self.clippingsPieces, self.deepwellPieces)
         }
     }
 
@@ -619,6 +706,21 @@ final class AppModel {
         clippingsWatcher?.stop()
         clippingsWatcher = ClippingsWatcher(url: url) { [weak self] in
             Task { @MainActor in self?.loadClippings() }
+        }
+    }
+
+    private func resetDeepwellWatcherAndAccess() {
+        deepwellWatcher?.stop()
+        deepwellWatcher = nil
+        deepwellAccess?.stop()
+        deepwellAccess = nil
+        watchedDeepwellURL = nil
+    }
+
+    private func startDeepwellWatcher(at url: URL) {
+        deepwellWatcher?.stop()
+        deepwellWatcher = DeepwellWatcher(url: url) { [weak self] in
+            Task { @MainActor in self?.loadDeepwell() }
         }
     }
 

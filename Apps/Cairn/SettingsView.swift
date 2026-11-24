@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CairnLibrary
 import CairnModel
 import CairnImport
 
@@ -105,6 +106,43 @@ struct SettingsView: View {
                         .foregroundStyle(.orange)
                 } else {
                     Text("Cairn reads Markdown frontmatter from this folder without modifying any notes.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                LabeledContent("Folder") {
+                    VStack(alignment: .trailing, spacing: 6) {
+                        Text(model.deepwellFolderURL?.path ?? "Not chosen")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                            .multilineTextAlignment(.trailing)
+
+                        HStack(spacing: 8) {
+                            Button("Clear") {
+                                model.clearDeepwellFolder()
+                            }
+                            .disabled(model.deepwellFolderURL == nil && !model.isUsingCustomDeepwellBookmark)
+
+                            Button("Choose…") {
+                                chooseDeepwellFolder()
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Deepwell Library Folder")
+            } footer: {
+                if let status = model.deepwellStatusMessage {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Choose iCloud Drive › Deepwell. Cairn reads finished items without modifying Deepwell's library.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -244,6 +282,28 @@ struct SettingsView: View {
 
         if panel.runModal() == .OK, let url = panel.url {
             model.setClippingsFolder(url)
+        }
+    }
+
+    private func chooseDeepwellFolder() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Deepwell Library Folder"
+        panel.prompt = "Choose"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        if let currentURL = model.deepwellFolderURL {
+            panel.directoryURL = currentURL
+        } else {
+            let defaultURL = BookmarkStore.makeDefaultDeepwellURL()
+            if FileManager.default.fileExists(atPath: defaultURL.path) {
+                panel.directoryURL = defaultURL
+            }
+        }
+
+        if panel.runModal() == .OK, let url = panel.url {
+            model.setDeepwellFolder(url)
         }
     }
 

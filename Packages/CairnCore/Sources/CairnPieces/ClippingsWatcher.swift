@@ -1,9 +1,9 @@
 import Foundation
 import CairnLibrary
 
-/// Watches a Clippings folder via FSEvents (`FolderWatcher`) and debounces change callbacks.
-public final class ClippingsWatcher: @unchecked Sendable {
-    private let work = DispatchQueue(label: "com.tejaskale.cairn.clippingswatcher")
+/// Watches a folder via FSEvents (`FolderWatcher`) and debounces change callbacks.
+public final class DebouncedFolderWatcher: @unchecked Sendable {
+    private let work = DispatchQueue(label: "com.tejaskale.cairn.piecefolderwatcher")
     private let onChange: @Sendable () -> Void
     private let latency: TimeInterval
     private var folderWatcher: FolderWatcher?
@@ -49,3 +49,6 @@ public final class ClippingsWatcher: @unchecked Sendable {
         stop()
     }
 }
+
+public typealias ClippingsWatcher = DebouncedFolderWatcher
+public typealias DeepwellWatcher = DebouncedFolderWatcher
