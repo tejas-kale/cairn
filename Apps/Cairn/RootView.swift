@@ -42,6 +42,16 @@ struct RootView: View {
         .sheet(item: $model.activeReviewSheet) { sheet in
             ImportReviewView(model: model, initialURL: sheet.url)
         }
+        .sheet(isPresented: Binding(
+            get: { model.firstRunGuide != nil },
+            set: { if !$0 { model.dismissFirstRun() } }
+        ), onDismiss: {
+            model.firstRunDidClose()
+        }) {
+            if let step = model.firstRunGuide?.step {
+                FirstRunView(model: model, step: step)
+            }
+        }
     }
 
     @ViewBuilder
