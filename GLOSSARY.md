@@ -69,6 +69,10 @@ How much of an item the user typically gets through in a day for each type, such
 The latest day to start an item and still finish it by its deadline at the user's pace, with a few days' slack. From a week before that day, the item is shown above the queue without losing its place in it.
 _Avoid_: Reminder date
 
+**Deadline reminder**:
+The single Mac notification Cairn sends on an item's start-by date, saying it is time to start.
+_Avoid_: Alert, nudge
+
 **Missed deadline**:
 A deadline that passed before the item was finished. The user is asked once to keep the item, set a new date or drop it.
 
