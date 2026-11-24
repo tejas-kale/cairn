@@ -99,7 +99,9 @@ final class AppModel {
         self.rateLimiter = limiter
         self.coverCache = CoverCache(rateLimiter: limiter)
         self.searchCoordinator = MetadataSearchCoordinator(sources: [
-            OpenLibraryClient(rateLimiter: limiter)
+            OpenLibraryClient(rateLimiter: limiter),
+            MusicBrainzClient(rateLimiter: limiter),
+            PodcastClient(rateLimiter: limiter),
         ])
 
         identityObserver = NotificationCenter.default.addObserver(

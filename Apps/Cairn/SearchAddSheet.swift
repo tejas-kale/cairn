@@ -79,7 +79,7 @@ struct SearchAddSheet: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("Search by title or ISBN…", text: $query)
+                TextField("Search by title, ISBN, or link…", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .onSubmit {
@@ -195,12 +195,12 @@ struct SearchAddSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if hasSearched {
                 ContentUnavailableView {
-                    Label("No matches found", systemImage: "books.vertical")
+                    Label("No matches found", systemImage: "magnifyingglass")
                 } description: {
                     if existingItem == nil {
-                        Text("Try another title or ISBN, or add the item by hand.")
+                        Text("Try another title or link, or add the item by hand.")
                     } else {
-                        Text("Try a different title, author, or ISBN.")
+                        Text("Try a different title, creator, or link.")
                     }
                 } actions: {
                     if existingItem == nil {
@@ -216,7 +216,7 @@ struct SearchAddSheet: View {
                 ContentUnavailableView(
                     "Search to add an item",
                     systemImage: "magnifyingglass",
-                    description: Text("Enter a book title or paste an ISBN to look it up.")
+                    description: Text("Enter a title, ISBN, or link to look it up.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -271,7 +271,10 @@ struct SearchAddSheet: View {
             }
 
             let typeFilter: ItemType? = existingItem.flatMap { stored in
-                stored.item.type == .book ? .book : nil
+                switch stored.item.type {
+                case .book, .album, .podcast: stored.item.type
+                default: nil
+                }
             }
 
             do {
@@ -326,7 +329,11 @@ private struct CandidateRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            CoverThumbnailView(url: candidate.coverURL, coverCache: coverCache)
+            CoverThumbnailView(
+                url: candidate.coverURL,
+                itemType: candidate.type,
+                coverCache: coverCache
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(candidate.title)
@@ -371,9 +378,21 @@ private struct CandidateRow: View {
 
 private struct CoverThumbnailView: View {
     let url: URL?
+    let itemType: ItemType
     let coverCache: CoverCache
 
     @State private var image: NSImage?
+
+    private var placeholderSystemImage: String {
+        switch itemType {
+        case .book: "book.closed"
+        case .film: "film"
+        case .series: "tv"
+        case .album: "opticaldisc"
+        case .podcast: "mic"
+        case .course: "graduationcap"
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -384,7 +403,7 @@ private struct CoverThumbnailView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
-                Image(systemName: "book.closed")
+                Image(systemName: placeholderSystemImage)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

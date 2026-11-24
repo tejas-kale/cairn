@@ -115,6 +115,86 @@ final class MetadataSearchCoordinatorTests: XCTestCase {
         XCTAssertEqual(updated.attempts, [attempt])
         XCTAssertEqual(updated.extraFrontmatter, ["custom_key: keep me"])
     }
+
+    func testCoordinatorRoutesRealClientsByTypeFilter() async throws {
+        let mbJSON = """
+        {
+          "release-groups": [
+            {
+              "id": "b1a9c0e7-1234-4abc-9def-0123456789ab",
+              "title": "Blue Train",
+              "first-release-date": "1957",
+              "artist-credit": [{ "name": "John Coltrane" }]
+            }
+          ]
+        }
+        """
+        let itunesJSON = """
+        {
+          "resultCount": 1,
+          "results": [
+            {
+              "collectionName": "In Our Time",
+              "artistName": "BBC Radio 4",
+              "feedUrl": "https://feeds.example.com/inourtime.xml"
+            }
+          ]
+        }
+        """
+        let rssXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+          <channel>
+            <title>In Our Time</title>
+            <itunes:author>BBC Radio 4</itunes:author>
+            <itunes:type>episodic</itunes:type>
+            <itunes:image href="https://example.com/iot.jpg"/>
+            <item><title>Ep 1</title></item>
+          </channel>
+        </rss>
+        """
+
+        let mock = MockHTTPFetcher { request in
+            let url = try XCTUnwrap(request.url)
+            switch url.host {
+            case "musicbrainz.org":
+                return (Data(mbJSON.utf8), MockHTTPFetcher.okResponse(url: url))
+            case "itunes.apple.com":
+                return (Data(itunesJSON.utf8), MockHTTPFetcher.okResponse(url: url))
+            case "feeds.example.com":
+                return (Data(rssXML.utf8), MockHTTPFetcher.okResponse(url: url))
+            default:
+                XCTFail("Unexpected host requested: \(url)")
+                return (Data(), MockHTTPFetcher.okResponse(url: url, statusCode: 404))
+            }
+        }
+
+        let limiter = RateLimiter(minimumIntervalsByHost: [:])
+        let coordinator = MetadataSearchCoordinator(sources: [
+            OpenLibraryClient(fetcher: mock, rateLimiter: limiter),
+            MusicBrainzClient(fetcher: mock, rateLimiter: limiter),
+            PodcastClient(fetcher: mock, rateLimiter: limiter),
+        ])
+
+        let albumResult = try await coordinator.search(query: "Blue Train", typeFilter: .album)
+        guard case .candidates(let albums) = albumResult else {
+            return XCTFail("Expected .candidates for album")
+        }
+        XCTAssertEqual(albums.count, 1)
+        XCTAssertEqual(albums[0].type, .album)
+        XCTAssertEqual(albums[0].creator, "John Coltrane")
+
+        let podcastResult = try await coordinator.search(query: "In Our Time", typeFilter: .podcast)
+        guard case .candidates(let podcasts) = podcastResult else {
+            return XCTFail("Expected .candidates for podcast")
+        }
+        XCTAssertEqual(podcasts.count, 1)
+        XCTAssertTrue(podcasts[0].needsLookup)
+
+        let hydrated = try await coordinator.hydrateIfNeeded(podcasts[0])
+        XCTAssertEqual(hydrated.boundedRun, false)
+        XCTAssertEqual(hydrated.coverURL, URL(string: "https://example.com/iot.jpg"))
+    }
 }
 
 private struct StubMetadataSource: MetadataSource {

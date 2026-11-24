@@ -4,7 +4,10 @@ import XCTest
 final class RateLimiterTests: XCTestCase {
     func testOpenLibraryDefaultUserAgentAndInterval() {
         XCTAssertEqual(RateLimiter.openLibraryUserAgent, "Cairn/1.0 (personal macOS app)")
+        XCTAssertEqual(RateLimiter.musicBrainzUserAgent, "Cairn/1.0 (https://github.com/tejas-kale/cairn)")
         XCTAssertEqual(RateLimiter.defaultOpenLibraryInterval, .milliseconds(350))
+        XCTAssertEqual(RateLimiter.defaultMusicBrainzInterval, .milliseconds(1100))
+        XCTAssertEqual(RateLimiter.defaultITunesInterval, .milliseconds(3100))
     }
 
     func testEnforcesMinimum350msSpacingPerHostWithInjectableClock() async throws {

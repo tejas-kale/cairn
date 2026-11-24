@@ -4,8 +4,20 @@ import Foundation
 public actor RateLimiter {
     /// Identifying User-Agent sent to Open Library (and other polite APIs).
     public static let openLibraryUserAgent = "Cairn/1.0 (personal macOS app)"
+    /// Identifying User-Agent required by MusicBrainz API rate-limiting policy.
+    public static let musicBrainzUserAgent = "Cairn/1.0 (https://github.com/tejas-kale/cairn)"
     /// Minimum spacing for Open Library (~2.85 req/s, under the 3 req/s identified limit).
     public static let defaultOpenLibraryInterval: Duration = .milliseconds(350)
+    /// Minimum spacing for MusicBrainz (strictly under the 1 req/s limit).
+    public static let defaultMusicBrainzInterval: Duration = .milliseconds(1100)
+    /// Minimum spacing for iTunes Search API (~19 req/min, under the ~20 req/min limit).
+    public static let defaultITunesInterval: Duration = .milliseconds(3100)
+
+    public static let defaultMinimumIntervalsByHost: [String: Duration] = [
+        "openlibrary.org": defaultOpenLibraryInterval,
+        "musicbrainz.org": defaultMusicBrainzInterval,
+        "itunes.apple.com": defaultITunesInterval,
+    ]
 
     private var nextAllowedByHost: [String: ContinuousClock.Instant] = [:]
     private let intervalsByHost: [String: Duration]
@@ -14,7 +26,7 @@ public actor RateLimiter {
     private let sleep: @Sendable (Duration) async throws -> Void
 
     public init(
-        minimumIntervalsByHost: [String: Duration] = ["openlibrary.org": RateLimiter.defaultOpenLibraryInterval],
+        minimumIntervalsByHost: [String: Duration] = RateLimiter.defaultMinimumIntervalsByHost,
         defaultInterval: Duration = .zero,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
