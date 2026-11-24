@@ -26,14 +26,14 @@ Reference for implementer and merger subagents working on `/Users/tejaskale/Code
 ## SwiftPM Package Layout (`Packages/CairnCore/Package.swift`)
 - `// swift-tools-version: 5.9`, `platforms: [.macOS(.v14)]`, **zero external dependencies**.
 - Targets:
-  1. `CairnModel` (pure types & YAML frontmatter/config/queue codecs, zero I/O; tests: `CairnModelTests`)
-  2. `CairnLibrary` (depends on `CairnModel`; `LibraryFolderStore`, `CoordinatedFile`, `ItemFileName`, `ConflictResolver`, `LibraryStore`, `ConfigStore`, `QueueStore`, `ItemDeleter`, `BookmarkStore`; tests: `CairnLibraryTests`)
+  1. `CairnModel` (pure types & YAML frontmatter/config/queue codecs, zero I/O; `Item`, `Piece`, `CairnConfig`, `FirstRunGuide`, `SiteHost`; tests: `CairnModelTests`)
+  2. `CairnLibrary` (depends on `CairnModel`; `LibraryFolderStore`, `CoordinatedFile`, `ItemFileName`, `ConflictResolver`, `LibraryStore`, `ConfigStore`, `QueueStore`, `ItemDeleter`, `BookmarkStore`, `FolderWatcher`, `DebouncedFolderWatcher` (with `ChangeDebouncer`), `LibraryWatcher`; tests: `CairnLibraryTests`)
   3. `CairnQueue` (depends on `CairnModel`; `QueueEngine`, `DeadlineEngine`; tests: `CairnQueueTests`)
   4. `CairnNotifications` (depends on `CairnModel`, `CairnQueue`; `NotificationCenterClient`, `DeadlineReminderScheduler`; tests: `CairnNotificationsTests`)
-  5. `CairnMetadata` (depends on `CairnModel`; `HTTPFetching`, `RateLimiter`, `CoverCache`, `OpenLibraryClient`, `TMDBClient`, `MusicBrainzClient`, `PodcastClient`, `LinkResolver`, `ShareInbox`; tests: `CairnMetadataTests`)
-  6. `CairnPieces` (depends on `CairnModel`, `CairnLibrary`; `SiteClassifier`, `ClippingsReader`, `DeepwellReader`, `PieceMerger`; tests: `CairnPiecesTests`)
+  5. `CairnMetadata` (depends on `CairnModel`; `HTTPFetching`, `RateLimiter`, `CoverCache`, `MetadataSource`, `MatchCandidate`, `MetadataSearchCoordinator`, `OpenLibraryClient`, `TMDBClient`, `TMDBRefreshPolicy`, `MusicBrainzClient`, `PodcastClient`, `PodcastFeedParser`, `OpenGraphParser`, `LinkResolver`, `ShareInbox`; tests: `CairnMetadataTests`)
+  6. `CairnPieces` (depends on `CairnModel`, `CairnLibrary`; `SiteClassifier`, `ClippingsReader`, `DeepwellReader`, `DeepwellLink`, `PieceMerger`; tests: `CairnPiecesTests`)
   7. `CairnLookback` (depends on `CairnModel`; `LookbackFilter`, `LookbackBuilder`; tests: `CairnLookbackTests`)
-  8. `CairnImport` (depends on `CairnModel`, `CairnLibrary`, `CairnMetadata`, `CairnQueue`; `CSVParser`, `ReviewListStore`, `GoodreadsImporter`, `IMDbImporter`; tests: `CairnImportTests`)
+  8. `CairnImport` (depends on `CairnModel`, `CairnLibrary`, `CairnMetadata`, `CairnQueue`; `CSVParser`, `ReviewListStore`, `GoodreadsImporter`, `IMDbExport` (with `IMDbFileClassifier`, which recognises IMDb exports by name and then by header), `IMDbImporter`; tests: `CairnImportTests`)
 
 ## YAML & File Formats (Spec §4)
 Library root (`iCloud Drive › Cairn`, iCloud container `iCloud.com.tejaskale.cairn`, fallback `~/Library/Application Support/Cairn/Library`):
@@ -57,6 +57,7 @@ Library root (`iCloud Drive › Cairn`, iCloud container `iCloud.com.tejaskale.c
 - `Item` identity is always `id`, never file path.
 - `Cairn` never writes to item Markdown body, never writes to Clippings folder, and never writes to Deepwell library folder.
 - Deepwell pieces: NEVER use `captured_at` as finish date; without `finished_at`, they are undated.
-- IMDb import: NEVER use `Date Rated` as a watch date; rated titles get one finished attempt dated `unknown`.
+- IMDb import: NEVER use `Date Rated` as a watch date; rated titles get one finished attempt dated `unknown`. Episode rows only start or extend an in-progress attempt on their series (dated to the earliest episode check-in); they never finish the series, never rate it and never become items.
+- Re-import (Goodreads and IMDb) only adds items and attempts: it never unqueues an item, never finishes an open attempt and never replaces a rating.
 - TMDB: only items with TMDB-derived fields carry `refreshed`, refetched before 6 months (< 180 days, e.g. >= 170 days). Posters live only in `~/Library/Caches/Cairn`. Build fails clearly if `TMDB_API_KEY` is missing or placeholder.
 - Ratings: scale 10 halves rounded half-up (`(value + 1) / 2`: 8->4, 7->4, 5->3); file preserves original `{value, scale, origin}`.
