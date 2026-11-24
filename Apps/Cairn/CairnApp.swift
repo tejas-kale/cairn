@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @main
@@ -5,10 +6,21 @@ struct CairnApp: App {
     @State private var model = AppModel()
     @Environment(\.openWindow) private var openWindow
 
+    init() {
+        NotificationDelegate.shared.configure()
+    }
+
     var body: some Scene {
         Window("Cairn", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 760, minHeight: 500)
+                .onAppear {
+                    NotificationDelegate.shared.setOpenItemHandler { itemID in
+                        openWindow(id: "main")
+                        NSApp.activate(ignoringOtherApps: true)
+                        model.openItem(id: itemID)
+                    }
+                }
                 .onOpenURL { url in
                     model.handleIncomingURL(url)
                 }
