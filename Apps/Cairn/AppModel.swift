@@ -464,16 +464,10 @@ final class AppModel {
     }
 
     func addCandidate(_ candidate: LookupCandidate, action: AddAction = .queue(.bottom)) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
-            if let coverURL = hydrated.coverURL {
-                let cache = coverCache
-                Task { _ = try? await cache.data(for: coverURL) }
-            }
+            prefetchCover(hydrated.coverURL)
             var item = hydrated.makeItem(added: .today())
             try applyAddAction(action, to: &item)
             try libraryStore.addItem(
@@ -488,16 +482,10 @@ final class AppModel {
     }
 
     func applyMatch(_ candidate: LookupCandidate, to existing: StoredItem) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
-            if let coverURL = hydrated.coverURL {
-                let cache = coverCache
-                Task { _ = try? await cache.data(for: coverURL) }
-            }
+            prefetchCover(hydrated.coverURL)
             let updatedItem = hydrated.applyingMatch(to: existing.item)
             let updatedDoc = ItemDocument(item: updatedItem, body: existing.document.body)
             try libraryStore.updateItem(updatedDoc, at: existing.url)
@@ -515,10 +503,7 @@ final class AppModel {
         creator: String?,
         action: AddAction = .queue(.bottom)
     ) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else { return }
         let cleanCreator = creator?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -570,10 +555,7 @@ final class AppModel {
     }
 
     func deleteItem(_ stored: StoredItem, undoManager: UndoManager?) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let record = try ItemDeleter(libraryStore: libraryStore).delete(stored)
             snapshot.items.removeAll { $0.id == stored.id }
@@ -594,10 +576,7 @@ final class AppModel {
     }
 
     private func restoreDeletedItem(_ record: DeletedItemUndoRecord, undoManager: UndoManager?) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let restored = try ItemDeleter(libraryStore: libraryStore).restore(record)
             if !snapshot.items.contains(where: { $0.id == restored.id }) {
@@ -624,10 +603,7 @@ final class AppModel {
     }
 
     func clearIgnoredIDs() {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             try ItemDeleter(libraryStore: libraryStore).clearIgnoredIDs()
             snapshot.config.ignoredIDs = [:]
@@ -671,20 +647,12 @@ final class AppModel {
     }
 
     func updateSiteLists(_ siteLists: SiteLists) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
+        guard let libraryStore = openLibraryStore() else { return }
+        guard saveConfig(in: libraryStore, failureMessage: "Could not save site lists", { $0.siteLists = siteLists }) else {
             return
         }
-        var updatedConfig = snapshot.config
-        updatedConfig.siteLists = siteLists
-        do {
-            try libraryStore.configStore.save(updatedConfig)
-            snapshot.config = updatedConfig
-            errorMessage = nil
-            loadPieceFolders()
-        } catch {
-            errorMessage = "Could not save site lists: \(error.localizedDescription)"
-        }
+        errorMessage = nil
+        loadPieceFolders()
     }
 
     // MARK: - First Run
@@ -710,14 +678,7 @@ final class AppModel {
         }
         firstRunGuide = nil
         if let libraryStore {
-            var updatedConfig = snapshot.config
-            guide.record(in: &updatedConfig)
-            do {
-                try libraryStore.configStore.save(updatedConfig)
-                snapshot.config = updatedConfig
-            } catch {
-                errorMessage = "Could not save first-run progress: \(error.localizedDescription)"
-            }
+            saveConfig(in: libraryStore, failureMessage: "Could not save first-run progress") { guide.record(in: &$0) }
         }
     }
 
@@ -750,10 +711,7 @@ final class AppModel {
     }
 
     func importGoodreadsCSV(from url: URL) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         guard !isImporting else { return }
 
         let importer = GoodreadsImporter(
@@ -790,10 +748,7 @@ final class AppModel {
     }
 
     func importIMDbCSVs(from urls: [URL]) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         guard !isImporting else { return }
         guard let tmdbClient else {
             errorMessage = "IMDb import needs a TMDB API key to match titles."
@@ -921,10 +876,7 @@ final class AppModel {
         candidate: LookupCandidate,
         in reviewListURL: URL
     ) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             if reviewService(for: reviewListURL) == IMDbImporter.serviceName {
                 _ = try await imdbImporter(libraryStore).resolveRowWithMatch(row, candidate: candidate, in: reviewListURL)
@@ -935,10 +887,7 @@ final class AppModel {
                 )
                 _ = try await importer.resolveRowWithMatch(row, candidate: candidate, in: reviewListURL)
             }
-            if let coverURL = candidate.coverURL {
-                let cache = coverCache
-                Task { _ = try? await cache.data(for: coverURL) }
-            }
+            prefetchCover(candidate.coverURL)
             reloadPendingReviewLists(root: libraryStore.root)
             errorMessage = nil
             refresh()
@@ -957,10 +906,7 @@ final class AppModel {
         length: Int?,
         in reviewListURL: URL
     ) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             if reviewService(for: reviewListURL) == IMDbImporter.serviceName {
                 _ = try imdbImporter(libraryStore).resolveRowByHand(
@@ -995,10 +941,7 @@ final class AppModel {
     }
 
     func skipReviewRow(_ row: ReviewRow, in reviewListURL: URL) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             // Skipping only marks the row in its review list, so either importer can do it.
             _ = try ReviewListStore(libraryRoot: libraryStore.root)
@@ -1105,56 +1048,41 @@ final class AppModel {
     }
 
     func updatePace(_ pace: PaceSettings) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         let sanitized = PaceSettings(
             pagesPerDay: max(1, pace.pagesPerDay),
             episodesPerDay: max(1, pace.episodesPerDay),
             lessonsPerTwoDays: max(1, pace.lessonsPerTwoDays)
         )
         guard sanitized != snapshot.config.pace else { return }
-        var updatedConfig = snapshot.config
-        updatedConfig.pace = sanitized
-        do {
-            try libraryStore.configStore.save(updatedConfig)
-            snapshot.config = updatedConfig
-            errorMessage = nil
-            reconcileDeadlineReminders()
-        } catch {
-            errorMessage = "Could not save pace settings: \(error.localizedDescription)"
+        guard saveConfig(in: libraryStore, failureMessage: "Could not save pace settings", { $0.pace = sanitized }) else {
+            return
         }
+        errorMessage = nil
+        reconcileDeadlineReminders()
     }
 
     func updateDeadlineReminders(_ settings: DeadlineReminderSettings) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         let parsed = DeadlineReminderScheduler.parseTime(settings.time)
         let sanitized = DeadlineReminderSettings(
             enabled: settings.enabled,
             time: DeadlineReminderScheduler.formatTime(hour: parsed.hour, minute: parsed.minute)
         )
         guard sanitized != snapshot.config.deadlineReminders else { return }
-        var updatedConfig = snapshot.config
-        updatedConfig.deadlineReminders = sanitized
-        do {
-            try libraryStore.configStore.save(updatedConfig)
-            snapshot.config = updatedConfig
-            errorMessage = nil
-            reconcileDeadlineReminders()
-        } catch {
-            errorMessage = "Could not save deadline reminder settings: \(error.localizedDescription)"
+        guard saveConfig(
+            in: libraryStore,
+            failureMessage: "Could not save deadline reminder settings",
+            { $0.deadlineReminders = sanitized }
+        ) else {
+            return
         }
+        errorMessage = nil
+        reconcileDeadlineReminders()
     }
 
     func queueAgain(for stored: StoredItem, placement: QueuePlacement) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let updated = try libraryStore.mutateItem(stored) { item in
                 try item.queueAgain()
@@ -1226,10 +1154,7 @@ final class AppModel {
         actionName: String,
         undoManager: UndoManager?
     ) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         let reconciledTarget = QueueEngine.reconcile(
             items: snapshot.items.map(\.item),
             queueOrder: targetOrder
@@ -1256,10 +1181,7 @@ final class AppModel {
     }
 
     private func mutate(_ stored: StoredItem, transform: (inout Item) throws -> Void) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let updated = try libraryStore.mutateItem(stored, transform: transform)
             if let index = snapshot.items.firstIndex(where: { $0.id == updated.id }) {
@@ -1274,6 +1196,41 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// The open library's store; while the library is still opening, says so and returns nil.
+    private func openLibraryStore() -> LibraryStore? {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return nil
+        }
+        return libraryStore
+    }
+
+    /// Saves a changed copy of `Cairn.yaml`'s config and keeps it; returns whether it was saved.
+    @discardableResult
+    private func saveConfig(
+        in libraryStore: LibraryStore,
+        failureMessage: String,
+        _ change: (inout CairnConfig) -> Void
+    ) -> Bool {
+        var updated = snapshot.config
+        change(&updated)
+        do {
+            try libraryStore.configStore.save(updated)
+            snapshot.config = updated
+            return true
+        } catch {
+            errorMessage = "\(failureMessage): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    /// Fetches a cover into the cache in the background, so it is ready when the item shows.
+    private func prefetchCover(_ url: URL?) {
+        guard let url else { return }
+        let cache = coverCache
+        Task { _ = try? await cache.data(for: url) }
     }
 
     private func startWatcher(at location: LibraryLocation) {
