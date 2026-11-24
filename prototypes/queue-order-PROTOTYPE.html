@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE · Cairn: what comes next?</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#1d2228; --muted:#68717c; --line:#e3e6ea; --bg:#fafbfc; --accent:#2f6f5e; --accent-soft:#e6f1ed; --warn:#a4501b; --warn-soft:#fbeee4; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:1080px; margin:0 auto; padding:28px 24px 80px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .badge-proto { display:inline-block; font-size:11px; font-weight:600; background:var(--warn-soft); color:var(--warn); padding:2px 8px; border-radius:10px; margin-left:8px; vertical-align:middle; }
+  .intro { color:var(--muted); max-width:820px; margin:0 0 20px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px; }
+  .controls { display:grid; grid-template-columns: 1fr 1fr auto; gap:16px; align-items:start; }
+  .seg { display:flex; flex-wrap:wrap; gap:6px; }
+  .seg button { border:1px solid var(--line); background:#fff; padding:6px 10px; border-radius:7px; cursor:pointer; font:inherit; font-size:13px; }
+  .seg button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .hint { font-size:12.5px; color:var(--muted); margin-top:6px; }
+  .today { text-align:right; }
+  .today b { font-size:17px; }
+  button.act { border:1px solid var(--line); background:#fff; padding:3px 8px; border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; }
+  button.act:hover { border-color:var(--accent); color:var(--accent); }
+  .grid { display:grid; grid-template-columns: 2fr 1fr; gap:16px; }
+  .change { background:var(--accent-soft); border-radius:8px; padding:8px 12px; font-size:13.5px; margin-bottom:12px; }
+  .next { display:flex; gap:10px; flex-wrap:wrap; }
+  .next .pick { flex:1 1 180px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .next .pick .n { font-size:12px; color:var(--muted); }
+  .section-title { font-size:13px; font-weight:600; color:var(--muted); margin:14px 0 6px; }
+  .section-title.deadline { color:var(--warn); }
+  .row { display:grid; grid-template-columns: 28px 1fr auto; gap:10px; align-items:center; padding:7px 0; border-top:1px solid var(--line); }
+  .row:first-of-type { border-top:none; }
+  .pos { color:var(--muted); font-variant-numeric:tabular-nums; text-align:right; }
+  .title { font-weight:600; }
+  .meta { font-size:12.5px; color:var(--muted); }
+  .why { font-size:12.5px; color:var(--warn); }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; background:#eef0f3; color:#46505b; margin-right:6px; font-weight:500; }
+  .dl { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; background:var(--warn-soft); color:var(--warn); margin-left:6px; }
+  .rowacts { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; max-width:330px; }
+  select { font:inherit; font-size:12.5px; padding:2px 4px; border-radius:6px; border:1px solid var(--line); background:#fff; }
+  .muted { color:var(--muted); }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .tabs button { border:none; background:#eef0f3; padding:6px 11px; border-radius:7px; cursor:pointer; font:inherit; font-size:13px; }
+  .tabs button.on { background:var(--ink); color:#fff; }
+  .steps { display:flex; flex-direction:column; gap:6px; margin-top:10px; }
+  .steps button { text-align:left; border:1px solid var(--line); background:#fff; padding:7px 10px; border-radius:7px; cursor:pointer; font:inherit; font-size:13.5px; }
+  .steps button.done { color:var(--muted); text-decoration:line-through; }
+  .steps button.current { border-color:var(--accent); background:var(--accent-soft); font-weight:600; }
+  .steps button:disabled { cursor:default; }
+  .collapsed { font-size:12.5px; color:var(--muted); padding:6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cairn: what comes next? <span class="badge-proto">PROTOTYPE · throwaway</span></h1>
+  <p class="intro">
+    This settles one question: <b>how do you tell Cairn what comes next, and how do deadlines change that order?</b>
+    The same 14 items can be ordered in four ways (pick a model), and a deadline rule sits on top of each.
+    Run the walkthroughs at the bottom, switch the model, and run them again. Notice which one shows a sensible "next up" without making you tend the list.
+    Nothing is saved; reloading starts afresh. Today starts at Tuesday 24 November 2026.
+  </p>
+
+  <div class="card controls">
+    <div>
+      <h2>Ordering model</h2>
+      <div class="seg" id="models"></div>
+      <div class="hint" id="modelHint"></div>
+    </div>
+    <div>
+      <h2>Deadline rule</h2>
+      <div class="seg" id="modes"></div>
+      <div class="hint" id="modeHint"></div>
+    </div>
+    <div class="today">
+      <h2>Today</h2>
+      <b id="today"></b><br>
+      <button class="act" id="adv1">+1 week</button>
+      <button class="act" id="reset">Start over</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <div class="change" id="change"></div>
+        <h2>Cairn suggests next</h2>
+        <div class="next" id="next"></div>
+      </div>
+      <div class="card">
+        <h2>Queue</h2>
+        <div id="queue"></div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>Now (in progress and paused)</h2>
+        <div id="now"></div>
+      </div>
+      <div class="card">
+        <h2>Done recently</h2>
+        <div id="done"></div>
+      </div>
+      <div class="card">
+        <h2>Add things</h2>
+        <div class="steps">
+          <button class="act" id="addHand">Add "Perfect Days" (film) by hand</button>
+          <button class="act" id="import40">Import 40 titles from your IMDb watchlist</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Walkthroughs</h2>
+    <div class="tabs" id="tabs"></div>
+    <div id="scenario"></div>
+  </div>
+</main>
+
+<script>
+/* ===================== Pure logic module (liftable) =====================
+   State is plain data. reduce(state, action) returns a new state.
+   queueView(state) works out the order and the reason for each position.
+   No DOM in here. */
+const Queue = (() => {
+  const DAY = 86400000;
+  const d = s => Date.parse(s + "T00:00:00Z");
+  const iso = t => new Date(t).toISOString().slice(0, 10);
+  const addDays = (s, n) => iso(d(s) + n * DAY);
+  const daysBetween = (a, b) => Math.round((d(b) - d(a)) / DAY);
+
+  const LEVELS = ["high", "normal", "low", "someday"];
+  const LEVEL_NAMES = { high: "High", normal: "Normal", low: "Low", someday: "Someday" };
+  const TYPES = ["book", "film", "series", "album", "podcast", "course"];
+  const TYPE_NAMES = { book: "Books", film: "Films", series: "Series", album: "Albums", podcast: "Podcasts", course: "Courses" };
+  const TYPE_ONE = { Books: "book", Films: "film", Series: "series", Albums: "album", Podcasts: "podcast", Courses: "course" };
+
+  // Typical pace, used only by the "time to start" deadline rule.
+  function daysNeeded(item) {
+    const L = item.length || {};
+    switch (item.type) {
+      case "book":    return Math.ceil((L.pages || 300) / 30);         // 30 pages a day
+      case "film":    return 1;
+      case "album":   return 1;
+      case "series":  return Math.ceil((L.episodes || 8) / 1);          // an episode a day
+      case "podcast": return Math.ceil((L.episodes || 10) / 1);
+      case "course":  return Math.ceil((L.lessons || 10) / 0.5);        // a lesson every two days
+    }
+    return 7;
+  }
+  const BUFFER = 3;
+
+  function lengthText(item) {
+    const L = item.length || {};
+    if (L.pages) return L.pages + " pages";
+    if (L.minutes) return L.minutes + " min";
+    if (L.episodes) return L.episodes + " episodes";
+    if (L.lessons) return L.lessons + " lessons";
+    return "";
+  }
+
+  function initialState(model = "ranked", deadlineMode = "startBy") {
+    const items = [
+      { id: "rethinking", type: "course",  title: "Statistical Rethinking (2026 lectures)", length: { lessons: 20 }, level: "high", added: "2026-10-02", deadline: "2027-01-31", deadlineNote: "before the Bayes reading group" },
+      { id: "ddia",       type: "book",    title: "Designing Data-Intensive Applications (2nd ed.)", length: { pages: 600 }, level: "high", added: "2026-09-14" },
+      { id: "karamazov",  type: "book",    title: "The Brothers Karamazov", length: { pages: 796 }, level: "normal", added: "2026-11-01", deadline: "2027-02-15", deadlineNote: "book club" },
+      { id: "oppenheimer",type: "film",    title: "Oppenheimer", length: { minutes: 180 }, level: "low", added: "2025-08-03", deadline: "2026-12-10", deadlineNote: "leaves Netflix" },
+      { id: "severance",  type: "series",  title: "Severance (season 2)", length: { episodes: 10 }, level: "normal", added: "2026-06-20" },
+      { id: "andor",      type: "series",  title: "Andor", length: { episodes: 24 }, level: "normal", added: "2026-03-11" },
+      { id: "revolution", type: "podcast", title: "The Rest Is History: the French Revolution", length: { episodes: 12 }, level: "normal", added: "2026-10-28" },
+      { id: "fastai",     type: "course",  title: "fast.ai Practical Deep Learning", length: { lessons: 9 }, level: "normal", added: "2026-05-02" },
+      { id: "pastlives",  type: "film",    title: "Past Lives", length: { minutes: 105 }, level: "normal", added: "2026-02-14" },
+      { id: "rainbows",   type: "album",   title: "In Rainbows", level: "low", added: "2026-11-10" },
+      { id: "dune",       type: "book",    title: "Dune (reread, audiobook)", length: { pages: 412 }, level: "normal", added: "2026-11-20" },
+      { id: "kahneman",   type: "book",    title: "Thinking, Fast and Slow", length: { pages: 499 }, level: "someday", added: "2024-04-01" },
+      { id: "wolfhall",   type: "book",    title: "Wolf Hall", length: { pages: 650 }, level: "normal", added: "2026-01-05", status: "paused", progress: "page 200" },
+      { id: "cautionary", type: "podcast", title: "Cautionary Tales (ongoing)", level: "normal", added: "2025-01-01", status: "in progress", progress: "caught up to episode 214" },
+    ].map(i => ({ status: "queued", deadline: null, ...i }));
+    const queuedIds = items.filter(i => i.status === "queued").map(i => i.id);
+    // A hand-made ranking, as if you had dragged things into order.
+    const rank = ["rethinking", "severance", "ddia", "karamazov", "pastlives", "revolution", "andor", "dune", "fastai", "oppenheimer", "rainbows", "kahneman"]
+      .filter(id => queuedIds.includes(id));
+    return {
+      today: "2026-11-24",
+      model, deadlineMode,
+      items,
+      rank,
+      shelf: ["rethinking", "severance", "pastlives"],
+      shelfCap: 5,
+      imported: 0,
+      lastChange: "Starting point: 12 items queued, 1 in progress, 1 paused.",
+    };
+  }
+
+  const byId = (s, id) => s.items.find(i => i.id === id);
+  const upd = (s, id, f) => ({ ...s, items: s.items.map(i => (i.id === id ? { ...i, ...f(i) } : i)) });
+  const without = (arr, id) => arr.filter(x => x !== id);
+
+  // Where an item lands when it (re)joins the queue, by model.
+  function placeNew(s, id, { imported = false } = {}) {
+    let next = { ...s, rank: [...without(s.rank, id), id] }; // a ranked list puts it at the bottom
+    next = upd(next, id, () => ({ level: imported ? "someday" : "normal" }));
+    return next;
+  }
+
+  function reduce(s, a) {
+    switch (a.type) {
+      case "setModel": return { ...s, model: a.model, lastChange: `Switched the model to "${MODELS[a.model].name}". Same items, ordered differently.` };
+      case "setMode":  return { ...s, deadlineMode: a.mode, lastChange: `Switched the deadline rule to "${MODES[a.mode].name}".` };
+      case "advance":  return { ...s, today: addDays(s.today, a.days), lastChange: `Moved today on ${a.days} days to ${fmt(addDays(s.today, a.days))}.` };
+      case "move": {
+        const list = a.list === "shelf" ? s.shelf : s.rank;
+        const idx = list.indexOf(a.id), j = idx + a.dir;
+        if (idx < 0 || j < 0 || j >= list.length) return { ...s, lastChange: "Can't move it further." };
+        const copy = [...list]; [copy[idx], copy[j]] = [copy[j], copy[idx]];
+        return { ...s, [a.list === "shelf" ? "shelf" : "rank"]: copy, lastChange: `Moved "${byId(s, a.id).title}" ${a.dir < 0 ? "up" : "down"}.` };
+      }
+      case "toTop": {
+        return { ...s, rank: [a.id, ...without(s.rank, a.id)], lastChange: `Moved "${byId(s, a.id).title}" to the top.` };
+      }
+      case "setLevel": return { ...upd(s, a.id, () => ({ level: a.level })), lastChange: `Set "${byId(s, a.id).title}" to ${LEVEL_NAMES[a.level]}.` };
+      case "toggleShelf": {
+        const on = s.shelf.includes(a.id);
+        if (!on && s.shelf.length >= s.shelfCap) return { ...s, lastChange: `Up next is full (${s.shelfCap}). Take something off first.` };
+        return { ...s, shelf: on ? without(s.shelf, a.id) : [...s.shelf, a.id], lastChange: on ? `Took "${byId(s, a.id).title}" off Up next.` : `Put "${byId(s, a.id).title}" on Up next.` };
+      }
+      case "setDeadline": return { ...upd(s, a.id, () => ({ deadline: a.date, deadlineNote: a.note || null })), lastChange: a.date ? `"${byId(s, a.id).title}" must be finished by ${fmt(a.date)}.` : `Cleared the deadline on "${byId(s, a.id).title}".` };
+      case "start": {
+        const it = byId(s, a.id);
+        return { ...upd(s, a.id, () => ({ status: "in progress", progress: "just started", started: s.today })), rank: without(s.rank, a.id), shelf: without(s.shelf, a.id), lastChange: `Started "${it.title}". It leaves the queue and goes to Now.` };
+      }
+      case "pause":  return { ...upd(s, a.id, () => ({ status: "paused" })), lastChange: `Paused "${byId(s, a.id).title}". It stays out of the queue.` };
+      case "resume": return { ...upd(s, a.id, () => ({ status: "in progress" })), lastChange: `Resumed "${byId(s, a.id).title}".` };
+      case "finish": return { ...upd(s, a.id, () => ({ status: "done", finished: s.today, deadline: null })), lastChange: `Finished "${byId(s, a.id).title}" on ${fmt(s.today)}.` };
+      case "queueAgain": {
+        let n = upd(s, a.id, () => ({ status: "queued", progress: null }));
+        n = placeNew(n, a.id);
+        return { ...n, lastChange: `Queued "${byId(s, a.id).title}" again. A ranked list puts it at the bottom; levels give it Normal.` };
+      }
+      case "addByHand": {
+        if (byId(s, "perfectdays")) return { ...s, lastChange: "Already added." };
+        let n = { ...s, items: [...s.items, { id: "perfectdays", type: "film", title: "Perfect Days", length: { minutes: 124 }, status: "queued", added: s.today, deadline: null }] };
+        n = placeNew(n, "perfectdays");
+        return { ...n, lastChange: `Added "Perfect Days" by hand. A ranked list puts it at the bottom; levels give it Normal.` };
+      }
+      case "import": {
+        let n = { ...s, items: [...s.items] };
+        const start = s.imported;
+        for (let k = 1; k <= a.count; k++) {
+          const id = "imdb" + (start + k);
+          n.items.push({ id, type: "film", title: `IMDb watchlist title ${start + k}`, length: { minutes: 110 }, status: "queued", added: addDays("2019-01-01", (start + k) * 40), deadline: null, imported: true });
+          n = placeNew(n, id, { imported: true });
+        }
+        return { ...n, imported: start + a.count, lastChange: `Imported ${a.count} watchlist titles. A ranked list puts them at the bottom; levels give them Someday.` };
+      }
+    }
+    return s;
+  }
+
+  // Does the deadline rule pull this item up, and why?
+  function pull(item, s) {
+    if (!item.deadline || s.deadlineMode === "badge") return null;
+    const left = daysBetween(s.today, item.deadline);
+    const note = item.deadlineNote ? ` (${item.deadlineNote})` : "";
+    if (left < 0) return { key: -1e6 + left, reason: `deadline passed ${-left} days ago${note}` };
+    if (s.deadlineMode === "window") {
+      return left <= 21 ? { key: left, reason: `due in ${left} days${note}` } : null;
+    }
+    // startBy
+    const need = daysNeeded(item);
+    const startBy = addDays(item.deadline, -(need + BUFFER));
+    const slack = daysBetween(s.today, startBy);
+    if (slack <= 7) {
+      const late = slack < 0 ? `, ${-slack} days late` : slack === 0 ? ", today" : ` in ${slack} days`;
+      return { key: slack, reason: `start by ${fmt(startBy)}${late}: about ${need} days' work before ${fmt(item.deadline)}${note}` };
+    }
+    return null;
+  }
+
+  function baseOrder(s, queued) {
+    const rankIdx = id => { const i = s.rank.indexOf(id); return i < 0 ? 1e6 : i; };
+    const lvl = it => LEVELS.indexOf(it.level || "normal");
+    const byLevel = (a, b) => lvl(a) - lvl(b) || (a.added < b.added ? -1 : a.added > b.added ? 1 : 0);
+    switch (s.model) {
+      case "ranked": return [{ title: "Your ranked list", rows: [...queued].sort((a, b) => rankIdx(a.id) - rankIdx(b.id)) }];
+      case "levels": return LEVELS.map(L => ({ title: LEVEL_NAMES[L], rows: queued.filter(i => (i.level || "normal") === L).sort(byLevel) })).filter(g => g.rows.length);
+      case "perType": return TYPES.map(T => ({ title: TYPE_NAMES[T], type: T, rows: queued.filter(i => i.type === T).sort((a, b) => rankIdx(a.id) - rankIdx(b.id)) })).filter(g => g.rows.length);
+      case "mix": {
+        const shelf = s.shelf.map(id => queued.find(i => i.id === id)).filter(Boolean);
+        const rest = queued.filter(i => !s.shelf.includes(i.id));
+        return [{ title: `Up next (you choose, at most ${s.shelfCap})`, shelf: true, rows: shelf },
+          ...LEVELS.map(L => ({ title: "Backlog · " + LEVEL_NAMES[L], rows: rest.filter(i => (i.level || "normal") === L).sort(byLevel) })).filter(g => g.rows.length)];
+      }
+    }
+  }
+
+  // The whole view: sections in order, a reason for each row, and the top suggestions.
+  function queueView(s) {
+    const queued = s.items.filter(i => i.status === "queued");
+    const groups = baseOrder(s, queued);
+    const pulledOf = it => pull(it, s);
+    let sections;
+    if (s.model === "perType") {
+      // Each type keeps its own queue; deadlines pull up within the type.
+      sections = groups.map(g => {
+        const p = g.rows.filter(pulledOf).sort((a, b) => pulledOf(a).key - pulledOf(b).key);
+        const rest = g.rows.filter(r => !pulledOf(r));
+        return { ...g, rows: [...p.map(r => ({ item: r, why: pulledOf(r).reason })), ...rest.map(r => ({ item: r }))] };
+      });
+    } else {
+      const all = groups.flatMap(g => g.rows);
+      const p = all.filter(pulledOf).sort((a, b) => pulledOf(a).key - pulledOf(b).key);
+      sections = [];
+      if (p.length) sections.push({ title: "Pulled up by a deadline", deadline: true, rows: p.map(r => ({ item: r, why: pulledOf(r).reason })) });
+      groups.forEach(g => sections.push({ ...g, rows: g.rows.filter(r => !pulledOf(r)).map(r => ({ item: r })) }));
+      sections = sections.filter(sec => sec.rows.length || sec.shelf);
+    }
+    let next;
+    if (s.model === "perType") next = sections.map(sec => ({ ...sec.rows[0], label: "Next " + TYPE_ONE[sec.title] })).filter(x => x.item);
+    else next = sections.flatMap(sec => sec.rows).slice(0, 3).map((r, k) => ({ ...r, label: ["First", "Then", "Then"][k] }));
+    return { sections, next };
+  }
+
+  const MODELS = {
+    ranked:  { name: "One ranked list", hint: "One list across every type, in the order you drag things. A new item goes to the bottom." },
+    levels:  { name: "Priority levels", hint: "Each item is High, Normal, Low or Someday. Within a level, the oldest addition comes first. You never drag." },
+    perType: { name: "A queue per type", hint: "A ranked list for each type. Cairn suggests one thing per type, such as the next book and the next film." },
+    mix:     { name: "Up next + backlog", hint: "A short Up next shelf you choose by hand (at most 5), and everything else in a backlog sorted by level." },
+  };
+  const MODES = {
+    badge:   { name: "Badge only", hint: "A deadline shows as a badge, but it never changes the order." },
+    window:  { name: "Due within 3 weeks", hint: "Anything due within 21 days jumps to the top, soonest first." },
+    startBy: { name: "Time to start", hint: "Cairn estimates the days needed from the item's length (30 pages a day, an episode a day, a lesson every two days) plus 3 days' slack, and pulls the item up a week before it should start." },
+  };
+  function fmt(s) { return new Date(d(s)).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); }
+
+  return { initialState, reduce, queueView, MODELS, MODES, LEVELS, LEVEL_NAMES, lengthText, fmt, daysBetween };
+})();
+
+/* ===================== Throwaway page shell ===================== */
+let S = Queue.initialState();
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function dispatch(a) { S = Queue.reduce(S, a); render(); }
+
+function itemMeta(it) {
+  const bits = [Queue.lengthText(it)];
+  if (it.imported) bits.push("imported");
+  bits.push("added " + Queue.fmt(it.added));
+  return bits.filter(Boolean).join(" · ");
+}
+function deadlineBadge(it) {
+  if (!it.deadline) return "";
+  const left = Queue.daysBetween(S.today, it.deadline);
+  return `<span class="dl">by ${Queue.fmt(it.deadline).replace(/^\w+ /, "")}${left >= 0 ? ` · ${left} d` : " · passed"}</span>`;
+}
+function rowActions(it, sec) {
+  const m = S.model, out = [];
+  if (m === "ranked" || m === "perType") {
+    out.push(`<button class="act" data-a="move" data-id="${it.id}" data-dir="-1">↑</button><button class="act" data-a="move" data-id="${it.id}" data-dir="1">↓</button><button class="act" data-a="toTop" data-id="${it.id}">Top</button>`);
+  }
+  if (m === "mix" && sec.shelf) out.push(`<button class="act" data-a="moveShelf" data-id="${it.id}" data-dir="-1">↑</button><button class="act" data-a="moveShelf" data-id="${it.id}" data-dir="1">↓</button>`);
+  if (m === "levels" || m === "mix") {
+    out.push(`<select data-a="level" data-id="${it.id}">${Queue.LEVELS.map(L => `<option value="${L}" ${it.level === L ? "selected" : ""}>${Queue.LEVEL_NAMES[L]}</option>`).join("")}</select>`);
+  }
+  if (m === "mix") out.push(`<button class="act" data-a="shelf" data-id="${it.id}">${S.shelf.includes(it.id) ? "Off Up next" : "Up next"}</button>`);
+  out.push(`<button class="act" data-a="deadline" data-id="${it.id}">${it.deadline ? "Deadline…" : "+ Deadline"}</button>`);
+  out.push(`<button class="act" data-a="start" data-id="${it.id}">Start</button>`);
+  return out.join("");
+}
+
+function render() {
+  $("models").innerHTML = Object.entries(Queue.MODELS).map(([k, v]) => `<button class="${S.model === k ? "on" : ""}" data-model="${k}">${v.name}</button>`).join("");
+  $("modes").innerHTML = Object.entries(Queue.MODES).map(([k, v]) => `<button class="${S.deadlineMode === k ? "on" : ""}" data-mode="${k}">${v.name}</button>`).join("");
+  $("modelHint").textContent = Queue.MODELS[S.model].hint;
+  $("modeHint").textContent = Queue.MODES[S.deadlineMode].hint;
+  $("today").textContent = Queue.fmt(S.today);
+  $("change").textContent = S.lastChange;
+
+  const view = Queue.queueView(S);
+  $("next").innerHTML = view.next.length ? view.next.map(n => `<div class="pick"><div class="n">${n.label}</div><div class="title">${esc(n.item.title)}</div><div class="meta"><span class="tag">${n.item.type}</span>${n.why ? `<span class="why">${esc(n.why)}</span>` : ""}</div></div>`).join("") : `<span class="muted">Nothing queued.</span>`;
+
+  let pos = 0;
+  $("queue").innerHTML = view.sections.map(sec => {
+    const LIMIT = 8;
+    const rows = sec.rows.slice(0, LIMIT).map(r => {
+      pos++;
+      return `<div class="row"><div class="pos">${pos}</div>
+        <div><div class="title"><span class="tag">${r.item.type}</span>${esc(r.item.title)}${deadlineBadge(r.item)}</div>
+        <div class="meta">${esc(itemMeta(r.item))}</div>${r.why ? `<div class="why">↑ ${esc(r.why)}</div>` : ""}</div>
+        <div class="rowacts">${rowActions(r.item, sec)}</div></div>`;
+    }).join("");
+    const extra = sec.rows.length > LIMIT ? `<div class="collapsed">…and ${sec.rows.length - LIMIT} more in ${esc(sec.title)}</div>` : "";
+    pos += Math.max(0, sec.rows.length - LIMIT);
+    return `<div class="section-title ${sec.deadline ? "deadline" : ""}">${esc(sec.title)} · ${sec.rows.length}</div>${rows || `<div class="collapsed">Empty</div>`}${extra}`;
+  }).join("");
+
+  const now = S.items.filter(i => i.status === "in progress" || i.status === "paused");
+  $("now").innerHTML = now.map(it => `<div class="row" style="grid-template-columns:1fr auto"><div><div class="title"><span class="tag">${it.type}</span>${esc(it.title)}</div><div class="meta">${it.status}${it.progress ? " · " + esc(it.progress) : ""}</div></div>
+    <div class="rowacts">${it.status === "paused" ? `<button class="act" data-a="resume" data-id="${it.id}">Resume</button>` : `<button class="act" data-a="pause" data-id="${it.id}">Pause</button>`}<button class="act" data-a="finish" data-id="${it.id}">Finish</button></div></div>`).join("") || `<span class="muted">Nothing on the go.</span>`;
+  const done = S.items.filter(i => i.status === "done");
+  $("done").innerHTML = done.map(it => `<div class="row" style="grid-template-columns:1fr auto"><div><div class="title"><span class="tag">${it.type}</span>${esc(it.title)}</div><div class="meta">finished ${Queue.fmt(it.finished)}</div></div><div class="rowacts"><button class="act" data-a="again" data-id="${it.id}">Queue again</button></div></div>`).join("") || `<span class="muted">Nothing finished yet in this session.</span>`;
+  renderScenario();
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.model) return dispatch({ type: "setModel", model: b.dataset.model });
+  if (b.dataset.mode) return dispatch({ type: "setMode", mode: b.dataset.mode });
+  const id = b.dataset.id;
+  switch (b.dataset.a) {
+    case "move": return dispatch({ type: "move", id, dir: +b.dataset.dir, list: "rank" });
+    case "moveShelf": return dispatch({ type: "move", id, dir: +b.dataset.dir, list: "shelf" });
+    case "toTop": return dispatch({ type: "toTop", id });
+    case "shelf": return dispatch({ type: "toggleShelf", id });
+    case "start": return dispatch({ type: "start", id });
+    case "pause": return dispatch({ type: "pause", id });
+    case "resume": return dispatch({ type: "resume", id });
+    case "finish": return dispatch({ type: "finish", id });
+    case "again": return dispatch({ type: "queueAgain", id });
+    case "deadline": {
+      const v = prompt("Finish by (YYYY-MM-DD), or leave empty to clear:", S.items.find(i => i.id === id).deadline || "");
+      if (v === null) return;
+      return dispatch({ type: "setDeadline", id, date: /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : null });
+    }
+  }
+});
+document.addEventListener("change", e => { if (e.target.dataset.a === "level") dispatch({ type: "setLevel", id: e.target.dataset.id, level: e.target.value }); });
+$("adv1").onclick = () => dispatch({ type: "advance", days: 7 });
+$("reset").onclick = () => { S = Queue.initialState(S.model, S.deadlineMode); scenStep = 0; render(); };
+$("addHand").onclick = () => dispatch({ type: "addByHand" });
+$("import40").onclick = () => dispatch({ type: "import", count: 40 });
+
+/* ===================== Walkthroughs ===================== */
+const firstSuggestion = () => Queue.queueView(S).next[0]?.item.id;
+const SCENARIOS = [
+  { name: "Saturday evening", text: "You have an evening free. Start what Cairn suggests, finish it, and see what it offers next. Does the first suggestion feel right for a Saturday, or does it push the course at you? Try each model.",
+    steps: [
+      ["Start whatever Cairn suggests first", () => dispatch({ type: "start", id: firstSuggestion() })],
+      ["Finish it", () => { const it = S.items.find(i => i.status === "in progress" && i.started === S.today); if (it) dispatch({ type: "finish", id: it.id }); }],
+      ["Look at the new suggestions, then start the first one", () => dispatch({ type: "start", id: firstSuggestion() })],
+    ] },
+  { name: "Deadlines creep up", text: "Three items have deadlines: Oppenheimer leaves Netflix on 10 Dec, the Statistical Rethinking course before 31 Jan, and The Brothers Karamazov for book club on 15 Feb. Move time on and watch when each rises. Compare 'Due within 3 weeks' with 'Time to start': a 20-lesson course due in three weeks is already too late.",
+    steps: [
+      ["+1 week (1 Dec)", () => dispatch({ type: "advance", days: 7 })],
+      ["+1 week (8 Dec)", () => dispatch({ type: "advance", days: 7 })],
+      ["+1 week (15 Dec): Oppenheimer has now left Netflix", () => dispatch({ type: "advance", days: 7 })],
+      ["+2 weeks (29 Dec)", () => dispatch({ type: "advance", days: 14 })],
+      ["+2 weeks (12 Jan)", () => dispatch({ type: "advance", days: 14 })],
+      ["+2 weeks (26 Jan)", () => dispatch({ type: "advance", days: 14 })],
+    ] },
+  { name: "Deadlines collide", text: "Work wants Designing Data-Intensive Applications read by 15 Jan, on top of the course and book club. That's about 20 days of reading. See whether Cairn shows the clash, and what it puts first.",
+    steps: [
+      ["Give DDIA a deadline of 15 Jan", () => dispatch({ type: "setDeadline", id: "ddia", date: "2027-01-15", note: "for work" })],
+      ["+2 weeks (8 Dec)", () => dispatch({ type: "advance", days: 14 })],
+      ["+2 weeks (22 Dec)", () => dispatch({ type: "advance", days: 14 })],
+      ["Start whatever Cairn suggests first", () => dispatch({ type: "start", id: firstSuggestion() })],
+    ] },
+  { name: "An import buries the queue", text: "You import your IMDb watchlist, 40 films going back to 2019, then add a film you're keen on by hand. Where do they land? Does the queue still mean something, and is the film you care about findable?",
+    steps: [
+      ["Import 40 IMDb watchlist titles", () => dispatch({ type: "import", count: 40 })],
+      ["Add 'Perfect Days' by hand", () => dispatch({ type: "addByHand" })],
+    ] },
+  { name: "Reread Dune", text: "You finish the Dune reread, pick paused Wolf Hall back up, then decide you want Dune again some day. Where does a requeued item go, and does it crowd out things you haven't read yet?",
+    steps: [
+      ["Start Dune", () => dispatch({ type: "start", id: "dune" })],
+      ["Finish Dune", () => dispatch({ type: "finish", id: "dune" })],
+      ["Resume Wolf Hall", () => dispatch({ type: "resume", id: "wolfhall" })],
+      ["Queue Dune again", () => dispatch({ type: "queueAgain", id: "dune" })],
+    ] },
+];
+let scen = 0, scenStep = 0;
+function renderScenario() {
+  $("tabs").innerHTML = SCENARIOS.map((sc, k) => `<button class="${k === scen ? "on" : ""}" data-scen="${k}">${k + 1}. ${sc.name}</button>`).join("");
+  const sc = SCENARIOS[scen];
+  $("scenario").innerHTML = `<p>${sc.text}</p><p class="muted" style="font-size:13px">Opening a walkthrough starts over with the current model and deadline rule. Switch the model and open it again to compare.</p>
+    <div class="steps">${sc.steps.map(([label], k) => `<button data-step="${k}" class="${k < scenStep ? "done" : k === scenStep ? "current" : ""}" ${k !== scenStep ? "disabled" : ""}>${k + 1}. ${label}</button>`).join("")}
+    ${scenStep >= sc.steps.length ? `<div class="change">Walkthrough done. Switch the model above and reopen this tab to compare.</div>` : ""}</div>`;
+}
+$("tabs").addEventListener("click", e => { const b = e.target.closest("[data-scen]"); if (!b) return; scen = +b.dataset.scen; scenStep = 0; S = Queue.initialState(S.model, S.deadlineMode); S.lastChange = `Started walkthrough "${SCENARIOS[scen].name}" with ${Queue.MODELS[S.model].name} and ${Queue.MODES[S.deadlineMode].name}.`; render(); });
+$("scenario").addEventListener("click", e => { const b = e.target.closest("[data-step]"); if (!b || +b.dataset.step !== scenStep) return; e.stopPropagation(); SCENARIOS[scen].steps[scenStep][1](); scenStep++; render(); });
+
+render();
+</script>
+</body>
+</html>
