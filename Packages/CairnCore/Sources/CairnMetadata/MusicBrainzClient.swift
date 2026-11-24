@@ -40,29 +40,82 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
     }
 
     public func lookup(id rawID: String) async throws -> LookupCandidate? {
-        guard let mbid = Self.extractReleaseGroupMBID(from: rawID) else {
-            return nil
+        if let kind = Self.extractLookupTarget(from: rawID) {
+            switch kind {
+            case .releaseGroup(let mbid):
+                guard let url = URL(string: "https://musicbrainz.org/ws/2/release-group/\(mbid)?inc=artists&fmt=json") else {
+                    throw MetadataError.invalidURL(rawID)
+                }
+                guard let data = try await getOptionalData(from: url) else {
+                    return nil
+                }
+                let releaseGroup = try decode(ReleaseGroupDoc.self, from: data)
+                return makeCandidate(from: releaseGroup)
+
+            case .release(let mbid):
+                return try await lookupRelease(mbid: mbid)
+            }
         }
-        guard let url = URL(string: "https://musicbrainz.org/ws/2/release-group/\(mbid)?inc=artists&fmt=json") else {
-            throw MetadataError.invalidURL(rawID)
-        }
-        guard let data = try await getOptionalData(from: url) else {
-            return nil
-        }
-        let releaseGroup = try decode(ReleaseGroupDoc.self, from: data)
-        return makeCandidate(from: releaseGroup)
+        return nil
     }
 
     public func resolve(query: String) async throws -> MetadataSearchResult {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .candidates([]) }
 
-        if let mbid = Self.extractReleaseGroupMBID(fromURLString: trimmed),
-           let candidate = try await lookup(id: mbid) {
-            return .directMatch(candidate)
+        if let target = Self.extractURLTarget(fromURLString: trimmed) {
+            let idArg: String = switch target {
+            case .releaseGroup(let mbid): mbid
+            case .release(let mbid): "release:\(mbid)"
+            }
+            if let candidate = try await lookup(id: idArg) {
+                return .directMatch(candidate)
+            }
         }
 
         return .candidates(try await search(query: trimmed))
+    }
+
+    private func lookupRelease(mbid: String) async throws -> LookupCandidate? {
+        guard let url = URL(string: "https://musicbrainz.org/ws/2/release/\(mbid)?inc=release-groups+artists&fmt=json") else {
+            throw MetadataError.invalidURL(mbid)
+        }
+        guard let data = try await getOptionalData(from: url) else {
+            return nil
+        }
+        let release = try decode(ReleaseDoc.self, from: data)
+        if let rg = release.releaseGroup,
+           let rgID = rg.id?.trimmingCharacters(in: .whitespacesAndNewlines),
+           UUID(uuidString: rgID) != nil {
+            let mergedRG = ReleaseGroupDoc(
+                id: rgID.lowercased(),
+                title: rg.title ?? release.title,
+                firstReleaseDate: rg.firstReleaseDate ?? release.date,
+                artistCredit: rg.artistCredit ?? release.artistCredit
+            )
+            if let candidate = makeCandidate(from: mergedRG) {
+                return candidate
+            }
+        }
+
+        guard let relID = release.id?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !relID.isEmpty,
+              let title = release.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty else {
+            return nil
+        }
+        return LookupCandidate(
+            type: .album,
+            title: title,
+            creator: Self.formatArtistCredit(release.artistCredit),
+            year: Self.extractYear(from: release.date),
+            length: nil,
+            ids: ["musicbrainz": relID.lowercased()],
+            link: URL(string: "https://musicbrainz.org/release/\(relID.lowercased())"),
+            coverURL: URL(string: "https://coverartarchive.org/release/\(relID.lowercased())/front-500"),
+            matchSource: id,
+            needsLookup: false
+        )
     }
 
     // MARK: - Networking
@@ -130,6 +183,22 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         }
     }
 
+    private struct ReleaseDoc: Decodable {
+        let id: String?
+        let title: String?
+        let date: String?
+        let artistCredit: [ReleaseGroupDoc.ArtistCredit]?
+        let releaseGroup: ReleaseGroupDoc?
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case title
+            case date
+            case artistCredit = "artist-credit"
+            case releaseGroup = "release-group"
+        }
+    }
+
     private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try JSONDecoder().decode(T.self, from: data)
@@ -186,16 +255,25 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         return Int(dateString[range])
     }
 
-    private static func extractReleaseGroupMBID(from raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if let fromURL = extractReleaseGroupMBID(fromURLString: trimmed) {
-            return fromURL
-        }
-        return UUID(uuidString: trimmed) != nil ? trimmed.lowercased() : nil
+    private enum LookupTarget {
+        case releaseGroup(String)
+        case release(String)
     }
 
-    private static func extractReleaseGroupMBID(fromURLString raw: String) -> String? {
+    private static func extractLookupTarget(from raw: String) -> LookupTarget? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let fromURL = extractURLTarget(fromURLString: trimmed) {
+            return fromURL
+        }
+        if trimmed.lowercased().hasPrefix("release:") {
+            let mbid = String(trimmed.dropFirst("release:".count))
+            return UUID(uuidString: mbid) != nil ? .release(mbid.lowercased()) : nil
+        }
+        return UUID(uuidString: trimmed) != nil ? .releaseGroup(trimmed.lowercased()) : nil
+    }
+
+    private static func extractURLTarget(fromURLString raw: String) -> LookupTarget? {
         guard let url = URL(string: raw),
               let host = url.host?.lowercased(),
               host == "musicbrainz.org" || host.hasSuffix(".musicbrainz.org") else {
@@ -205,7 +283,13 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         if let idx = parts.firstIndex(of: "release-group"), idx + 1 < parts.count {
             let candidate = parts[idx + 1]
             if UUID(uuidString: candidate) != nil {
-                return candidate.lowercased()
+                return .releaseGroup(candidate.lowercased())
+            }
+        }
+        if let idx = parts.firstIndex(of: "release"), idx + 1 < parts.count {
+            let candidate = parts[idx + 1]
+            if UUID(uuidString: candidate) != nil {
+                return .release(candidate.lowercased())
             }
         }
         return nil

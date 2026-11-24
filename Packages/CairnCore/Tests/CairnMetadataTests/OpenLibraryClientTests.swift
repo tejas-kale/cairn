@@ -310,6 +310,60 @@ final class OpenLibraryClientTests: XCTestCase {
         XCTAssertEqual(candidate?.ids["open_library"], "OL893415W")
         XCTAssertEqual(candidate?.coverURL, URL(string: "https://covers.openlibrary.org/b/id/8231856-M.jpg"))
     }
+
+    func testEditionIDAndBooksURLResolveViaBooksEndpointAndParentWork() async throws {
+        let editionJSON = """
+        {
+          "key": "/books/OL7353617M",
+          "title": "Dune",
+          "publish_date": "1990",
+          "number_of_pages": 535,
+          "isbn_13": ["9780441013593"],
+          "covers": [8231856],
+          "works": [{"key": "/works/OL893415W"}]
+        }
+        """
+        let workJSON = """
+        {
+          "key": "/works/OL893415W",
+          "title": "Dune",
+          "first_publish_date": "1965",
+          "covers": [8231856],
+          "authors": [{"author": {"key": "/authors/OL79034A"}}]
+        }
+        """
+        let authorJSON = #"{"name": "Frank Herbert"}"#
+
+        let mock = MockHTTPFetcher { request in
+            switch request.url?.path {
+            case "/books/OL7353617M.json":
+                return (Data(editionJSON.utf8), MockHTTPFetcher.okResponse(url: request.url!))
+            case "/works/OL893415W.json":
+                return (Data(workJSON.utf8), MockHTTPFetcher.okResponse(url: request.url!))
+            case "/authors/OL79034A.json":
+                return (Data(authorJSON.utf8), MockHTTPFetcher.okResponse(url: request.url!))
+            default:
+                return (Data(), MockHTTPFetcher.okResponse(url: request.url!, statusCode: 404))
+            }
+        }
+        let client = OpenLibraryClient(
+            fetcher: mock,
+            rateLimiter: RateLimiter(minimumIntervalsByHost: [:])
+        )
+
+        let byID = try await client.lookup(id: "OL7353617M")
+        XCTAssertEqual(byID?.title, "Dune")
+        XCTAssertEqual(byID?.creator, "Frank Herbert")
+        XCTAssertEqual(byID?.year, 1965)
+        XCTAssertEqual(byID?.length, ItemLength(value: 535, unit: .pages))
+        XCTAssertEqual(byID?.ids, ["open_library": "OL893415W", "isbn13": "9780441013593"])
+
+        let resolved = try await client.resolve(query: "https://openlibrary.org/books/OL7353617M/Dune")
+        guard case .directMatch(let candidate) = resolved else {
+            return XCTFail("Expected .directMatch for /books/OL...M URL")
+        }
+        XCTAssertEqual(candidate, byID)
+    }
 }
 
 private final class TestRateLimitClock: @unchecked Sendable {

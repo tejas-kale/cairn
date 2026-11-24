@@ -45,17 +45,10 @@ enum AddSheetMode: Identifiable, Hashable {
     }
 }
 
-enum AddAction: Hashable {
-    case queue(QueuePlacement)
-    case startedToday(format: AttemptFormat?)
-    case finishedOn(date: CalendarDate, format: AttemptFormat?)
-}
-
 struct ReviewListSheet: Identifiable, Hashable {
     let url: URL
     var id: String { url.path }
 }
-
 @Observable
 @MainActor
 final class AppModel {
@@ -87,6 +80,7 @@ final class AppModel {
     let coverCache: CoverCache
     let searchCoordinator: MetadataSearchCoordinator
     private let openLibraryClient: OpenLibraryClient
+    let linkResolver: LinkResolver
     private let tmdbClient: TMDBClient?
 
     private let folderStore = LibraryFolderStore()
@@ -169,21 +163,29 @@ final class AppModel {
         let limiter = RateLimiter()
         self.rateLimiter = limiter
         self.coverCache = CoverCache(rateLimiter: limiter)
-        let olClient = OpenLibraryClient(rateLimiter: limiter)
-        self.openLibraryClient = olClient
-        var sources: [any MetadataSource] = [
-            olClient,
-            MusicBrainzClient(rateLimiter: limiter),
-            PodcastClient(rateLimiter: limiter),
-        ]
+        let openLibraryClient = OpenLibraryClient(rateLimiter: limiter)
+        self.openLibraryClient = openLibraryClient
+        let musicBrainzClient = MusicBrainzClient(rateLimiter: limiter)
+        let podcastClient = PodcastClient(rateLimiter: limiter)
+        var sources: [any MetadataSource] = [openLibraryClient, musicBrainzClient, podcastClient]
+        let tmdb: TMDBClient?
         if let tmdbKey = Self.configuredTMDBAPIKey() {
-            let tmdb = TMDBClient(apiKey: tmdbKey, rateLimiter: limiter)
-            self.tmdbClient = tmdb
-            sources.append(tmdb)
+            let client = TMDBClient(apiKey: tmdbKey, rateLimiter: limiter)
+            self.tmdbClient = client
+            tmdb = client
+            sources.append(client)
         } else {
             self.tmdbClient = nil
+            tmdb = nil
         }
         self.searchCoordinator = MetadataSearchCoordinator(sources: sources)
+        self.linkResolver = LinkResolver(
+            openLibrary: openLibraryClient,
+            tmdb: tmdb,
+            musicBrainz: musicBrainzClient,
+            podcast: podcastClient,
+            rateLimiter: limiter
+        )
 
         identityObserver = NotificationCenter.default.addObserver(
             forName: .NSUbiquityIdentityDidChange,
@@ -335,6 +337,26 @@ final class AppModel {
 
     func searchMetadata(query: String, typeFilter: ItemType? = nil) async throws -> MetadataSearchResult {
         try await searchCoordinator.search(query: query, typeFilter: typeFilter)
+    }
+
+    func resolveLink(_ url: URL) async throws -> LinkResolution {
+        try await linkResolver.resolve(url: url, siteLists: snapshot.config.siteLists)
+    }
+
+    func addCourse(
+        url: URL,
+        title: String,
+        imageURL: URL?,
+        lessonsCount: Int?,
+        action: AddAction = .queue(.bottom)
+    ) async {
+        let candidate = LookupCandidate.course(
+            url: url,
+            title: title,
+            imageURL: imageURL,
+            lessonsCount: lessonsCount
+        )
+        await addCandidate(candidate, action: action)
     }
 
     func addCandidate(_ candidate: LookupCandidate, action: AddAction = .queue(.bottom)) async {
