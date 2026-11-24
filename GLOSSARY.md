@@ -52,6 +52,26 @@ _Avoid_: Sync, migration
 The import rows that Cairn could not match with certainty, waiting for the user to pick a match, enter the item by hand or skip the row.
 _Avoid_: Conflicts, errors
 
+## Queue and deadlines
+
+**Queue**:
+The one ranked list of every queued item, across all types, in the order the user sets. Filtering by type keeps that order.
+_Avoid_: Backlog, to-do list, wish list, watchlist
+
+**Deadline**:
+A date by which the user means to finish an item, with an optional note on why, such as "book club" or "leaves Netflix".
+_Avoid_: Due date, target
+
+**Pace**:
+How much of an item the user typically gets through in a day for each type, such as 30 pages or one episode. It is used to work out start-by dates.
+
+**Start-by date**:
+The latest day to start an item and still finish it by its deadline at the user's pace, with a few days' slack. From a week before that day, the item is shown above the queue without losing its place in it.
+_Avoid_: Reminder date
+
+**Missed deadline**:
+A deadline that passed before the item was finished. The user is asked once to keep the item, set a new date or drop it.
+
 ## Pieces
 
 **Piece**:
