@@ -121,12 +121,13 @@ struct LibraryStatusBanners: View {
             HStack(spacing: 10) {
                 ProgressView()
                     .controlSize(.small)
+                let service = model.importingServiceName ?? "library"
                 if let progress = model.importProgress, progress.total > 0 {
-                    Text("Importing Goodreads library (\(progress.processed)/\(progress.total)): \(progress.currentTitle)")
+                    Text("Importing \(service) (\(progress.processed)/\(progress.total)): \(progress.currentTitle)")
                         .font(.callout)
                         .lineLimit(1)
                 } else {
-                    Text("Importing Goodreads library…")
+                    Text("Importing \(service)…")
                         .font(.callout)
                 }
                 Spacer()

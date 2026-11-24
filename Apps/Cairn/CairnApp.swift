@@ -29,6 +29,11 @@ struct CairnApp: App {
                 }
                 .disabled(model.phase == .opening || model.isImporting)
 
+                Button("Import IMDb CSVs…") {
+                    model.promptAndImportIMDbCSVs()
+                }
+                .disabled(model.phase == .opening || model.isImporting)
+
                 Button("Open Import Review List…") {
                     model.openPendingReviewList()
                 }

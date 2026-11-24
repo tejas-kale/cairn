@@ -311,16 +311,25 @@ public struct ReviewListStore: Sendable {
 
     /// Collects all `rowKey`s marked `.skipped` across all `Imports/<service>-*.yaml` files.
     public func skippedRowKeys(service: String, fileManager fm: FileManager = .default) throws -> Set<String> {
+        try rowKeys(service: service, statuses: [.skipped], fileManager: fm)
+    }
+
+    /// Collects all `rowKey`s with one of `statuses` across all `Imports/<service>-*.yaml` files.
+    public func rowKeys(
+        service: String,
+        statuses: Set<ReviewRowStatus>,
+        fileManager fm: FileManager = .default
+    ) throws -> Set<String> {
         let files = try listFiles(service: service, fileManager: fm)
-        var skipped = Set<String>()
+        var keys = Set<String>()
         for url in files {
             if let list = try? load(at: url) {
-                for row in list.rows where row.status == .skipped {
-                    skipped.insert(row.rowKey)
+                for row in list.rows where statuses.contains(row.status) {
+                    keys.insert(row.rowKey)
                 }
             }
         }
-        return skipped
+        return keys
     }
 
     /// Merges newly discovered pending rows into `Imports/<service>-<date>.yaml`,

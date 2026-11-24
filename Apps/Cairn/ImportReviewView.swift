@@ -38,6 +38,10 @@ struct ImportReviewView: View {
         currentList?.pendingRows ?? []
     }
 
+    private var isIMDb: Bool {
+        (currentList?.service ?? model.reviewService(for: currentURL)) == IMDbImporter.serviceName
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
@@ -62,6 +66,7 @@ struct ImportReviewView: View {
                         ForEach(pendingRows) { row in
                             ReviewRowCard(
                                 row: row,
+                                isIMDb: isIMDb,
                                 coverCache: model.coverCache,
                                 isBusy: resolvingRowKey == row.rowKey,
                                 onPickCandidate: { candidate in
@@ -99,18 +104,19 @@ struct ImportReviewView: View {
         .padding(20)
         .frame(width: 680, height: 560)
         .sheet(item: $searchingRow) { row in
-            ReviewSearchMatchSheet(model: model, row: row) { candidate in
+            ReviewSearchMatchSheet(model: model, row: row, reviewListURL: currentURL, isIMDb: isIMDb) { candidate in
                 pickCandidate(candidate, for: row)
             }
         }
         .sheet(item: $handEntryRow) { row in
-            ReviewHandEntrySheet(row: row) { title, creator, year, pages in
+            ReviewHandEntrySheet(row: row, isIMDb: isIMDb) { type, title, creator, year, length in
                 model.resolveReviewRowByHand(
                     row,
+                    type: type,
                     title: title,
                     creator: creator,
                     year: year,
-                    pages: pages,
+                    length: length,
                     in: currentURL
                 )
             }
@@ -158,6 +164,7 @@ struct ImportReviewView: View {
 
 private struct ReviewRowCard: View {
     let row: ReviewRow
+    let isIMDb: Bool
     let coverCache: CoverCache
     let isBusy: Bool
     let onPickCandidate: (LookupCandidate) -> Void
@@ -166,12 +173,16 @@ private struct ReviewRowCard: View {
     let onSkip: () -> Void
 
     private var shelfLabel: String? {
-        let shelf = row.rawFields["Exclusive Shelf"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = isIMDb ? "Title Type" : "Exclusive Shelf"
+        let shelf = CSVRow(fields: row.rawFields)[key]?.trimmingCharacters(in: .whitespacesAndNewlines)
         return shelf?.isEmpty == true ? nil : shelf
     }
 
-    private var isbn13Label: String? {
-        GoodreadsImporter.stripISBNFormula(row.rawFields["ISBN13"])
+    private var idLabel: String? {
+        if isIMDb {
+            return row.rowKey
+        }
+        return GoodreadsImporter.stripISBNFormula(row.rawFields["ISBN13"]).map { "ISBN \($0)" }
     }
 
     var body: some View {
@@ -190,8 +201,8 @@ private struct ReviewRowCard: View {
                             Text(String(year))
                                 .foregroundStyle(.tertiary)
                         }
-                        if let isbn13Label {
-                            Text("ISBN \(isbn13Label)")
+                        if let idLabel {
+                            Text(idLabel)
                                 .foregroundStyle(.tertiary)
                                 .font(.caption.monospaced())
                         }
@@ -255,7 +266,9 @@ private struct ReviewRowCard: View {
                     }
                 }
             } else {
-                Text("No automatic match found on Open Library.")
+                Text(isIMDb
+                     ? "TMDB found no film or series for this IMDb id."
+                     : "No automatic match found on Open Library.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -293,6 +306,8 @@ private struct ReviewSearchMatchSheet: View {
 
     let model: AppModel
     let row: ReviewRow
+    let reviewListURL: URL
+    let isIMDb: Bool
     let onSelect: (LookupCandidate) -> Void
 
     @State private var query: String
@@ -300,11 +315,22 @@ private struct ReviewSearchMatchSheet: View {
     @State private var isSearching = false
     @State private var searchError: String?
 
-    init(model: AppModel, row: ReviewRow, onSelect: @escaping (LookupCandidate) -> Void) {
+    init(
+        model: AppModel,
+        row: ReviewRow,
+        reviewListURL: URL,
+        isIMDb: Bool,
+        onSelect: @escaping (LookupCandidate) -> Void
+    ) {
         self.model = model
         self.row = row
+        self.reviewListURL = reviewListURL
+        self.isIMDb = isIMDb
         self.onSelect = onSelect
-        let initial = [row.title, row.creator].compactMap { $0 }.joined(separator: " ")
+        // TMDB matches titles best without the director's name.
+        let initial = isIMDb
+            ? row.title
+            : [row.title, row.creator].compactMap { $0 }.joined(separator: " ")
         _query = State(initialValue: initial)
     }
 
@@ -314,7 +340,7 @@ private struct ReviewSearchMatchSheet: View {
                 .font(.headline)
 
             HStack(spacing: 8) {
-                TextField("Search Open Library by title or ISBN…", text: $query)
+                TextField(isIMDb ? "Search TMDB for the film or series…" : "Search Open Library by title or ISBN…", text: $query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
                         runSearch()
@@ -330,7 +356,7 @@ private struct ReviewSearchMatchSheet: View {
             }
 
             if isSearching {
-                ProgressView("Searching Open Library…")
+                ProgressView(isIMDb ? "Searching TMDB…" : "Searching Open Library…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if candidates.isEmpty {
                 ContentUnavailableView(
@@ -390,7 +416,7 @@ private struct ReviewSearchMatchSheet: View {
         searchError = nil
         Task {
             do {
-                let results = try await model.searchBooksForImportReview(query: trimmed)
+                let results = try await model.searchForImportReview(query: trimmed, in: reviewListURL)
                 await MainActor.run {
                     candidates = results
                     isSearching = false
@@ -409,21 +435,30 @@ private struct ReviewHandEntrySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let row: ReviewRow
-    let onSave: (String, String?, Int?, Int?) -> Void
+    let isIMDb: Bool
+    let onSave: (ItemType, String, String?, Int?, Int?) -> Void
 
+    @State private var type: ItemType
     @State private var title: String
     @State private var creator: String
     @State private var yearText: String
     @State private var pagesText: String
 
-    init(row: ReviewRow, onSave: @escaping (String, String?, Int?, Int?) -> Void) {
+    init(row: ReviewRow, isIMDb: Bool, onSave: @escaping (ItemType, String, String?, Int?, Int?) -> Void) {
         self.row = row
+        self.isIMDb = isIMDb
         self.onSave = onSave
+        _type = State(initialValue: isIMDb ? IMDbImporter.suggestedItemType(for: row) : .book)
         _title = State(initialValue: row.title)
         _creator = State(initialValue: row.creator ?? "")
         _yearText = State(initialValue: row.year.map(String.init) ?? "")
-        let pages = row.rawFields["Number of Pages"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        _pagesText = State(initialValue: pages)
+        let fields = CSVRow(fields: row.rawFields)
+        let suggestedType = isIMDb ? IMDbImporter.suggestedItemType(for: row) : .book
+        // IMDb's runtime is an episode's length for a series, so only a film's is a useful default.
+        let length = isIMDb
+            ? (suggestedType == .film ? fields["Runtime (mins)"] : nil)
+            : fields["Number of Pages"]
+        _pagesText = State(initialValue: length?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
     }
 
     private var canSave: Bool {
@@ -433,16 +468,30 @@ private struct ReviewHandEntrySheet: View {
         return hasTitle && (yTrim.isEmpty || Int(yTrim) != nil) && (pTrim.isEmpty || Int(pTrim) != nil)
     }
 
+    private var lengthLabel: String {
+        switch type {
+        case .film: "Minutes (optional)"
+        case .series: "Episodes (optional)"
+        default: "Pages (optional)"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Enter item by hand")
                 .font(.headline)
 
             Form {
+                if isIMDb {
+                    Picker("Type", selection: $type) {
+                        Text("Film").tag(ItemType.film)
+                        Text("Series").tag(ItemType.series)
+                    }
+                }
                 TextField("Title", text: $title)
                 TextField("Creator (optional)", text: $creator)
                 TextField("Year (optional)", text: $yearText)
-                TextField("Pages (optional)", text: $pagesText)
+                TextField(lengthLabel, text: $pagesText)
             }
             .formStyle(.grouped)
 
@@ -454,7 +503,7 @@ private struct ReviewHandEntrySheet: View {
                     let y = Int(yearText.trimmingCharacters(in: .whitespacesAndNewlines))
                     let p = Int(pagesText.trimmingCharacters(in: .whitespacesAndNewlines))
                     let c = creator.trimmingCharacters(in: .whitespacesAndNewlines)
-                    onSave(title, c.isEmpty ? nil : c, y, p)
+                    onSave(type, title, c.isEmpty ? nil : c, y, p)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)

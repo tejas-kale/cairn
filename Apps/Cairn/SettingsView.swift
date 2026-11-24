@@ -177,6 +177,13 @@ struct SettingsView: View {
                     }
                 }
 
+                LabeledContent("IMDb") {
+                    Button("Import IMDb CSVs…") {
+                        model.promptAndImportIMDbCSVs()
+                    }
+                    .disabled(model.phase == .opening || model.isImporting)
+                }
+
                 if let report = model.lastImportReport {
                     LabeledContent("Last import") {
                         Text("\(report.addedCount) added, \(report.updatedCount) updated, \(report.reviewCount) for review")

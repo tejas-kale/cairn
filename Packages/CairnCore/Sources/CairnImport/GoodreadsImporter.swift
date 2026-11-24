@@ -16,7 +16,7 @@ public struct ImportProgress: Equatable, Sendable {
     }
 }
 
-public struct GoodreadsImportReport: Equatable, Sendable {
+public struct ImportReport: Equatable, Sendable {
     public var addedCount: Int
     public var updatedCount: Int
     public var skippedCount: Int
@@ -37,6 +37,9 @@ public struct GoodreadsImportReport: Equatable, Sendable {
         self.reviewListURL = reviewListURL
     }
 }
+
+public typealias GoodreadsImportReport = ImportReport
+public typealias IMDbImportReport = ImportReport
 
 /// Imports a Goodreads library CSV export into Cairn's library and `Imports/goodreads-<date>.yaml` review list (spec §6).
 public struct GoodreadsImporter: Sendable {

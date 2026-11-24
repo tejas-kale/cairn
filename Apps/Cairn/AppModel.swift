@@ -73,7 +73,9 @@ final class AppModel {
 
     private(set) var isImporting = false
     private(set) var importProgress: ImportProgress?
-    private(set) var lastImportReport: GoodreadsImportReport?
+    /// The service being imported, such as "Goodreads" or "IMDb", for progress text.
+    private(set) var importingServiceName: String?
+    private(set) var lastImportReport: ImportReport?
     private(set) var pendingReviewLists: [(url: URL, list: ReviewList)] = []
 
     let rateLimiter: RateLimiter
@@ -647,14 +649,65 @@ final class AppModel {
         }
         guard !isImporting else { return }
 
-        isImporting = true
-        importProgress = nil
-        errorMessage = nil
-
         let importer = GoodreadsImporter(
             libraryStore: libraryStore,
             bookLookup: openLibraryClient
         )
+        await runImport(serviceName: "Goodreads", libraryRoot: libraryStore.root) { onProgress in
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+            return try await importer.importFile(at: url, onProgress: onProgress)
+        }
+    }
+
+    // MARK: - IMDb Import
+
+    func promptAndImportIMDbCSVs() {
+        guard !isImporting else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Import IMDb CSVs"
+        panel.message = "Choose watchlist.csv, ratings.csv and checkins.csv (any you have), or the folder that holds them."
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        let urls = panel.urls
+        Task {
+            await importIMDbCSVs(from: urls)
+        }
+    }
+
+    func importIMDbCSVs(from urls: [URL]) async {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        guard !isImporting else { return }
+        guard let tmdbClient else {
+            errorMessage = "IMDb import needs a TMDB API key to match titles."
+            return
+        }
+
+        let importer = IMDbImporter(libraryStore: libraryStore, tmdbClient: tmdbClient)
+        await runImport(serviceName: "IMDb", libraryRoot: libraryStore.root) { onProgress in
+            let accessed = urls.filter { $0.startAccessingSecurityScopedResource() }
+            defer { accessed.forEach { $0.stopAccessingSecurityScopedResource() } }
+            return try await importer.importFiles(at: urls, onProgress: onProgress)
+        }
+    }
+
+    /// Runs one import off the main actor, shows its progress, then opens the review list if rows wait there.
+    private func runImport(
+        serviceName: String,
+        libraryRoot: URL,
+        operation: @escaping @Sendable (@escaping @Sendable (ImportProgress) -> Void) async throws -> ImportReport
+    ) async {
+        isImporting = true
+        importingServiceName = serviceName
+        importProgress = nil
+        errorMessage = nil
 
         let onProgress: @Sendable (ImportProgress) -> Void = { [weak self] progress in
             Task { @MainActor in
@@ -662,33 +715,44 @@ final class AppModel {
             }
         }
 
-        let result: Result<GoodreadsImportReport, Error> = await Task.detached {
-            let didAccess = url.startAccessingSecurityScopedResource()
-            defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        let result: Result<ImportReport, Error> = await Task.detached {
             do {
-                let report = try await importer.importFile(at: url, onProgress: onProgress)
-                return .success(report)
+                return .success(try await operation(onProgress))
             } catch {
                 return .failure(error)
             }
         }.value
 
         isImporting = false
+        importingServiceName = nil
         importProgress = nil
 
         switch result {
         case .success(let report):
             lastImportReport = report
-            let pending = (try? ReviewListStore(libraryRoot: libraryStore.root).loadPendingLists()) ?? []
-            pendingReviewLists = pending
+            reloadPendingReviewLists(root: libraryRoot)
             refresh()
 
             if let reviewURL = report.reviewListURL {
                 activeReviewSheet = ReviewListSheet(url: reviewURL)
             }
         case .failure(let error):
-            errorMessage = "Goodreads import failed: \(error.localizedDescription)"
+            errorMessage = "\(serviceName) import failed: \(error.localizedDescription)"
         }
+    }
+
+    /// Which import service wrote the review list at `url`, such as "goodreads" or "imdb".
+    func reviewService(for url: URL) -> String {
+        if let list = pendingReviewLists.first(where: { $0.url == url })?.list {
+            return list.service
+        }
+        return url.lastPathComponent.hasPrefix("\(IMDbImporter.serviceName)-")
+            ? IMDbImporter.serviceName
+            : GoodreadsImporter.serviceName
+    }
+
+    private func imdbImporter(_ libraryStore: LibraryStore) -> IMDbImporter {
+        IMDbImporter(libraryStore: libraryStore, tmdbClient: tmdbClient)
     }
 
     func openPendingReviewList(at url: URL? = nil) {
@@ -703,6 +767,14 @@ final class AppModel {
         try await openLibraryClient.search(query: query)
     }
 
+    /// Searches the metadata source that fits the review list: Open Library for Goodreads, TMDB for IMDb.
+    func searchForImportReview(query: String, in reviewListURL: URL) async throws -> [LookupCandidate] {
+        if reviewService(for: reviewListURL) == IMDbImporter.serviceName {
+            return try await tmdbClient?.search(query: query) ?? []
+        }
+        return try await searchBooksForImportReview(query: query)
+    }
+
     func resolveReviewRowWithMatch(
         _ row: ReviewRow,
         candidate: LookupCandidate,
@@ -712,17 +784,20 @@ final class AppModel {
             errorMessage = "The library is still opening."
             return
         }
-        let importer = GoodreadsImporter(
-            libraryStore: libraryStore,
-            bookLookup: openLibraryClient
-        )
         do {
-            let stored = try await importer.resolveRowWithMatch(row, candidate: candidate, in: reviewListURL)
+            if reviewService(for: reviewListURL) == IMDbImporter.serviceName {
+                _ = try await imdbImporter(libraryStore).resolveRowWithMatch(row, candidate: candidate, in: reviewListURL)
+            } else {
+                let importer = GoodreadsImporter(
+                    libraryStore: libraryStore,
+                    bookLookup: openLibraryClient
+                )
+                _ = try await importer.resolveRowWithMatch(row, candidate: candidate, in: reviewListURL)
+            }
             if let coverURL = candidate.coverURL {
                 let cache = coverCache
                 Task { _ = try? await cache.data(for: coverURL) }
             }
-            _ = stored
             reloadPendingReviewLists(root: libraryStore.root)
             errorMessage = nil
             refresh()
@@ -731,31 +806,45 @@ final class AppModel {
         }
     }
 
+    /// Enters a review row by hand. `length` is pages for a book, minutes for a film and episodes for a series.
     func resolveReviewRowByHand(
         _ row: ReviewRow,
+        type: ItemType,
         title: String,
         creator: String?,
         year: Int?,
-        pages: Int?,
+        length: Int?,
         in reviewListURL: URL
     ) {
         guard let libraryStore else {
             errorMessage = "The library is still opening."
             return
         }
-        let importer = GoodreadsImporter(
-            libraryStore: libraryStore,
-            bookLookup: openLibraryClient
-        )
         do {
-            _ = try importer.resolveRowByHand(
-                row,
-                title: title,
-                creator: creator,
-                year: year,
-                pages: pages,
-                in: reviewListURL
-            )
+            if reviewService(for: reviewListURL) == IMDbImporter.serviceName {
+                _ = try imdbImporter(libraryStore).resolveRowByHand(
+                    row,
+                    type: type,
+                    title: title,
+                    creator: creator,
+                    year: year,
+                    lengthValue: length,
+                    in: reviewListURL
+                )
+            } else {
+                let importer = GoodreadsImporter(
+                    libraryStore: libraryStore,
+                    bookLookup: openLibraryClient
+                )
+                _ = try importer.resolveRowByHand(
+                    row,
+                    title: title,
+                    creator: creator,
+                    year: year,
+                    pages: length,
+                    in: reviewListURL
+                )
+            }
             reloadPendingReviewLists(root: libraryStore.root)
             errorMessage = nil
             refresh()
@@ -769,12 +858,10 @@ final class AppModel {
             errorMessage = "The library is still opening."
             return
         }
-        let importer = GoodreadsImporter(
-            libraryStore: libraryStore,
-            bookLookup: openLibraryClient
-        )
         do {
-            _ = try importer.skipRow(row, in: reviewListURL)
+            // Skipping only marks the row in its review list, so either importer can do it.
+            _ = try ReviewListStore(libraryRoot: libraryStore.root)
+                .updateRowStatus(rowKey: row.rowKey, status: .skipped, in: reviewListURL)
             reloadPendingReviewLists(root: libraryStore.root)
             errorMessage = nil
             refresh()
