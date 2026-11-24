@@ -1,14 +1,14 @@
 import Foundation
 
 /// Minimal zero-dependency YAML subset parser and formatter for Cairn frontmatter, `Cairn.yaml`, and `Queue.yaml`.
-enum YAMLSubset {
-    enum Node: Equatable {
+public enum YAMLSubset {
+    public enum Node: Equatable {
         case null
         case scalar(String)
         case list([Node])
         case map([(String, Node)])
 
-        static func == (lhs: Node, rhs: Node) -> Bool {
+        public static func == (lhs: Node, rhs: Node) -> Bool {
             switch (lhs, rhs) {
             case (.null, .null): return true
             case let (.scalar(a), .scalar(b)): return a == b
@@ -19,37 +19,37 @@ enum YAMLSubset {
             }
         }
 
-        var stringValue: String? {
+        public var stringValue: String? {
             switch self {
             case .scalar(let s): s
             case .null, .list, .map: nil
             }
         }
 
-        var mapEntries: [(String, Node)]? {
+        public var mapEntries: [(String, Node)]? {
             if case .map(let entries) = self { return entries }
             return nil
         }
 
-        var listItems: [Node]? {
+        public var listItems: [Node]? {
             if case .list(let items) = self { return items }
             return nil
         }
 
-        subscript(key: String) -> Node? {
+        public subscript(key: String) -> Node? {
             mapEntries?.first { $0.0 == key }?.1
         }
     }
 
-    struct TopLevelEntry {
-        var key: String
-        var inlineValue: String
-        var continuationLines: [String]
-        var rawLines: [String]
+    public struct TopLevelEntry {
+        public var key: String
+        public var inlineValue: String
+        public var continuationLines: [String]
+        public var rawLines: [String]
     }
 
     /// Splits a top-level mapping into ordered entries while preserving raw lines for unknown keys.
-    static func splitTopLevelEntries(_ lines: [String]) -> [TopLevelEntry] {
+    public static func splitTopLevelEntries(_ lines: [String]) -> [TopLevelEntry] {
         var entries: [TopLevelEntry] = []
         for line in lines {
             if isTopLevelKeyLine(line), let colon = line.firstIndex(of: ":") {
@@ -84,7 +84,7 @@ enum YAMLSubset {
     }
 
     /// Parses one top-level entry's inline value + continuation lines into a `Node`.
-    static func parseEntry(_ entry: TopLevelEntry) throws -> Node {
+    public static func parseEntry(_ entry: TopLevelEntry) throws -> Node {
         if !entry.inlineValue.isEmpty {
             return try parseInlineValue(entry.inlineValue)
         }
@@ -97,7 +97,7 @@ enum YAMLSubset {
     }
 
     /// Parses a root-level block (sequence or mapping) such as `Cairn.yaml` or `Queue.yaml`.
-    static func parseDocument(_ text: String) throws -> Node {
+    public static func parseDocument(_ text: String) throws -> Node {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         let lines = normalized.components(separatedBy: "\n").filter { line in
             let t = line.trimmingCharacters(in: .whitespaces)
@@ -194,7 +194,8 @@ enum YAMLSubset {
             guard let colon = findUnquotedKeyColon(in: content) else {
                 throw FrontmatterError.invalidValue(field: "yaml", value: line)
             }
-            let key = String(content[..<colon]).trimmingCharacters(in: .whitespaces)
+            let rawKey = String(content[..<colon]).trimmingCharacters(in: .whitespaces)
+            let key = try parseScalar(rawKey)
             let rawAfter = String(content[content.index(after: colon)...])
             let inlineVal = stripComment(rawAfter).trimmingCharacters(in: .whitespaces)
 
@@ -458,14 +459,14 @@ enum YAMLSubset {
 
     // MARK: - Formatting
 
-    static func formatScalar(_ s: String, quoteNumericStrings: Bool = false) -> String {
+    public static func formatScalar(_ s: String, quoteNumericStrings: Bool = false) -> String {
         if needsQuoting(s, quoteNumericStrings: quoteNumericStrings) {
             return quote(s)
         }
         return s
     }
 
-    static func quote(_ s: String) -> String {
+    public static func quote(_ s: String) -> String {
         var out = "\""
         for u in s.unicodeScalars {
             switch u {

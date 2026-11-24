@@ -36,6 +36,8 @@ targets:
         product: CairnPieces
       - package: CairnCore
         product: CairnLookback
+      - package: CairnCore
+        product: CairnImport
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tejaskale.cairn

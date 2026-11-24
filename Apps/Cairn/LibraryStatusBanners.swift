@@ -117,6 +117,44 @@ struct LibraryStatusBanners: View {
             Divider()
         }
 
+        if model.isImporting {
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                if let progress = model.importProgress, progress.total > 0 {
+                    Text("Importing Goodreads library (\(progress.processed)/\(progress.total)): \(progress.currentTitle)")
+                        .font(.callout)
+                        .lineLimit(1)
+                } else {
+                    Text("Importing Goodreads library…")
+                        .font(.callout)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.blue.opacity(0.08))
+            Divider()
+        } else if !model.pendingReviewLists.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "tray.full")
+                    .foregroundStyle(.secondary)
+                Text("\(model.pendingReviewRowCount) imported \(model.pendingReviewRowCount == 1 ? "row" : "rows") waiting in the review list.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Review…") {
+                    model.openPendingReviewList()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.quaternary.opacity(0.35))
+            Divider()
+        }
+
         if let error = model.errorMessage {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")

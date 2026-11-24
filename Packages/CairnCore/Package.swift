@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "CairnMetadata", targets: ["CairnMetadata"]),
         .library(name: "CairnPieces", targets: ["CairnPieces"]),
         .library(name: "CairnLookback", targets: ["CairnLookback"]),
+        .library(name: "CairnImport", targets: ["CairnImport"]),
     ],
     targets: [
         .target(name: "CairnModel"),
@@ -19,11 +20,13 @@ let package = Package(
         .target(name: "CairnMetadata", dependencies: ["CairnModel"]),
         .target(name: "CairnPieces", dependencies: ["CairnModel", "CairnLibrary"]),
         .target(name: "CairnLookback", dependencies: ["CairnModel"]),
+        .target(name: "CairnImport", dependencies: ["CairnModel", "CairnLibrary", "CairnMetadata", "CairnQueue"]),
         .testTarget(name: "CairnModelTests", dependencies: ["CairnModel"]),
         .testTarget(name: "CairnLibraryTests", dependencies: ["CairnLibrary", "CairnModel"]),
         .testTarget(name: "CairnQueueTests", dependencies: ["CairnQueue", "CairnModel"]),
         .testTarget(name: "CairnMetadataTests", dependencies: ["CairnMetadata", "CairnModel"]),
         .testTarget(name: "CairnPiecesTests", dependencies: ["CairnPieces", "CairnModel", "CairnLibrary"]),
         .testTarget(name: "CairnLookbackTests", dependencies: ["CairnLookback", "CairnModel"]),
+        .testTarget(name: "CairnImportTests", dependencies: ["CairnImport", "CairnModel", "CairnLibrary", "CairnMetadata", "CairnQueue"]),
     ]
 )

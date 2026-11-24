@@ -23,6 +23,17 @@ struct CairnApp: App {
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(model.phase == .opening)
             }
+            CommandGroup(replacing: .importExport) {
+                Button("Import Goodreads CSV…") {
+                    model.promptAndImportGoodreadsCSV()
+                }
+                .disabled(model.phase == .opening || model.isImporting)
+
+                Button("Open Import Review List…") {
+                    model.openPendingReviewList()
+                }
+                .disabled(model.phase == .opening || model.pendingReviewLists.isEmpty)
+            }
             CommandGroup(after: .sidebar) {
                 Divider()
                 Button("Refresh Library") {
