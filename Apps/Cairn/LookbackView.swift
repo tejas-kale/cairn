@@ -17,11 +17,11 @@ struct LookbackView: View {
     }
 
     private var availableYears: [Int] {
-        LookbackBuilder.availableYears(from: items, today: today)
+        LookbackBuilder.availableYears(from: items, pieces: model.pieces, today: today)
     }
 
     private var yearData: LookbackYearData {
-        LookbackBuilder.buildYear(selectedYear, from: items, today: today)
+        LookbackBuilder.buildYear(selectedYear, from: items, pieces: model.pieces, today: today)
     }
 
     private var selectedYearIndex: Int? {
@@ -49,14 +49,14 @@ struct LookbackView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
-                            Text("Green dot: an item finished. Click a day or a month's name.")
+                            Text("Shade: pieces finished that day. Green dot: an item finished. Click a day or a month's name.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 
                             monthsGrid
 
-                            if !yearData.undatedCompletions.isEmpty {
-                                undatedNoteBanner(count: yearData.undatedCompletions.count)
+                            if yearData.totalUndatedCount > 0 {
+                                undatedNoteBanner(count: yearData.totalUndatedCount)
                             }
 
                             Divider()
@@ -117,7 +117,7 @@ struct LookbackView: View {
         guard availableYears.indices.contains(targetIndex) else { return }
         let nextYear = availableYears[targetIndex]
         selectedYear = nextYear
-        let nextYearData = LookbackBuilder.buildYear(nextYear, from: items, today: today)
+        let nextYearData = LookbackBuilder.buildYear(nextYear, from: items, pieces: model.pieces, today: today)
         selection = nextYearData.defaultSelection
     }
 
@@ -180,6 +180,19 @@ struct LookbackView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
+
+                    if let dayPieces = dayData?.pieces, !dayPieces.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(pieceCountLabel(dayPieces.count))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            PieceListView(pieces: dayPieces)
+                        }
+                    } else {
+                        Text("No pieces.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -191,34 +204,66 @@ struct LookbackView: View {
 
         case .month(_, let monthNumber):
             if let monthData = yearData.month(monthNumber) {
-                MonthSummaryPanel(
-                    month: monthData,
-                    coverCache: model.coverCache,
-                    titleOverride: "\(monthData.monthName) \(monthData.year)"
-                )
+                HStack(alignment: .top, spacing: 24) {
+                    MonthSummaryPanel(
+                        month: monthData,
+                        coverCache: model.coverCache,
+                        titleOverride: "\(monthData.monthName) \(monthData.year)"
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(pieceCountLabel(monthData.pieceCount))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+
+                        if monthData.pieces.isEmpty {
+                            Text("No pieces this month.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            PieceListView(pieces: monthData.pieces, limit: 200)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
         case .undated:
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Undated finishes · \(yearData.undatedCompletions.count)")
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Undated finishes · \(yearData.totalUndatedCount)")
                     .font(.title3.weight(.semibold))
 
-                Text("Finishes without a date (such as IMDb ratings or Goodreads rows without a Date Read) cannot be placed on a calendar.")
+                Text("Finishes without a date (such as IMDb ratings, Goodreads rows without a Date Read, or clippings without a created date) cannot be placed on a calendar.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
 
-                if yearData.undatedCompletions.isEmpty {
+                if yearData.totalUndatedCount == 0 {
                     Text("No undated finishes.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } else {
-                    CompletionTileGrid(
-                        completions: yearData.undatedCompletions,
-                        coverCache: model.coverCache
-                    )
+                    if !yearData.undatedCompletions.isEmpty {
+                        CompletionTileGrid(
+                            completions: yearData.undatedCompletions,
+                            coverCache: model.coverCache
+                        )
+                    }
+                    if !yearData.undatedPieces.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(pieceCountLabel(yearData.undatedPieces.count))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            PieceListView(pieces: yearData.undatedPieces, limit: 200)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private func pieceCountLabel(_ count: Int) -> String {
+        count == 1 ? "1 piece" : "\(count) pieces"
     }
 
     private func formattedFullDate(_ date: CalendarDate) -> String {
@@ -245,6 +290,12 @@ private struct MonthCalendarCard: View {
         selection == .month(year: month.year, month: month.month)
     }
 
+    private var subtitleText: String {
+        let itemsLabel = month.completionCount == 1 ? "1 item" : "\(month.completionCount) items"
+        let piecesLabel = month.pieceCount == 1 ? "1 piece" : "\(month.pieceCount) pieces"
+        return "\(itemsLabel) · \(piecesLabel)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
@@ -255,7 +306,7 @@ private struct MonthCalendarCard: View {
                 }
                 .buttonStyle(.plain)
 
-                Text(month.completionCount == 1 ? "1 item" : "\(month.completionCount) items")
+                Text(subtitleText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -294,23 +345,49 @@ private struct DaySquareView: View {
     let isSelected: Bool
     let action: () -> Void
 
-    private var tooltipText: String {
-        if day.completionCount == 0 {
-            return day.date.isoString
+    private static let heatColor = Color(red: 0.184, green: 0.435, blue: 0.369)
+
+    private var effectiveShadeOpacity: Double {
+        guard !day.isFuture, day.pieceCount > 0 else { return 0 }
+        return 0.15 + 0.85 * min(1, max(0, day.shadeLevel))
+    }
+
+    private var fillColor: Color {
+        if day.isFuture { return .clear }
+        if day.pieceCount > 0 {
+            return Self.heatColor.opacity(effectiveShadeOpacity)
         }
-        let unit = day.completionCount == 1 ? "item" : "items"
-        return "\(day.date.isoString) · \(day.completionCount) \(unit)"
+        return Color.primary.opacity(0.055)
+    }
+
+    private var dayNumberStyle: AnyShapeStyle {
+        if day.isFuture {
+            return AnyShapeStyle(.quaternary)
+        }
+        if effectiveShadeOpacity > 0.55 {
+            return AnyShapeStyle(Color.white)
+        }
+        return AnyShapeStyle(.primary)
+    }
+
+    private var tooltipText: String {
+        let piecesLabel = day.pieceCount == 1 ? "1 piece" : "\(day.pieceCount) pieces"
+        if day.completionCount == 0 {
+            return day.pieceCount == 0 ? day.date.isoString : "\(day.date.isoString) · \(piecesLabel)"
+        }
+        let itemsLabel = day.completionCount == 1 ? "1 item" : "\(day.completionCount) items"
+        return "\(day.date.isoString) · \(itemsLabel) · \(piecesLabel)"
     }
 
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(day.isFuture ? Color.clear : Color.primary.opacity(0.055))
+                    .fill(fillColor)
 
                 Text("\(day.dayNumber)")
                     .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(day.isFuture ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.primary))
+                    .foregroundStyle(dayNumberStyle)
                     .padding(3)
 
                 if day.hasCompletion {
@@ -354,14 +431,22 @@ private struct MonthSummaryPanel: View {
     let coverCache: CoverCache
     var titleOverride: String? = nil
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(titleOverride ?? "All of \(month.monthName) \(month.year)")
-                .font(.title3.weight(.semibold))
+    private var subtitleText: String {
+        let itemsLabel = month.completionCount == 1 ? "1 item" : "\(month.completionCount) items"
+        let piecesLabel = month.pieceCount == 1 ? "1 piece" : "\(month.pieceCount) pieces"
+        return "\(itemsLabel) finished · \(piecesLabel)"
+    }
 
-            Text("\(month.completionCount) \(month.completionCount == 1 ? "item" : "items") finished")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(titleOverride ?? "All of \(month.monthName) \(month.year)")
+                    .font(.title3.weight(.semibold))
+
+                Text(subtitleText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
 
             if month.completions.isEmpty {
                 Text("No items finished this month.")
@@ -369,6 +454,193 @@ private struct MonthSummaryPanel: View {
                     .foregroundStyle(.secondary)
             } else {
                 CompletionTileGrid(completions: month.completions, coverCache: coverCache)
+            }
+
+            if month.pieceCount > 0 {
+                KindSplitSummaryView(split: month.kindSplit)
+                TopSitesTableView(topSites: month.topSites)
+            }
+        }
+    }
+}
+
+private struct KindSplitSummaryView: View {
+    let split: PieceKindSplit
+
+    private static let articleColor = Color(red: 0.604, green: 0.639, blue: 0.678)
+    private static let videoColor = Color(red: 0.753, green: 0.392, blue: 0.420)
+    private static let episodeColor = Color(red: 0.420, green: 0.561, blue: 0.753)
+
+    private var countsText: String {
+        let a = split.article == 1 ? "1 article" : "\(split.article) articles"
+        let v = split.video == 1 ? "1 video" : "\(split.video) videos"
+        let e = split.episode == 1 ? "1 episode" : "\(split.episode) episodes"
+        return "\(a) · \(v) · \(e)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            GeometryReader { geo in
+                let total = max(1, split.total)
+                HStack(spacing: 0) {
+                    if split.article > 0 {
+                        Self.articleColor
+                            .frame(width: geo.size.width * CGFloat(split.article) / CGFloat(total))
+                    }
+                    if split.video > 0 {
+                        Self.videoColor
+                            .frame(width: geo.size.width * CGFloat(split.video) / CGFloat(total))
+                    }
+                    if split.episode > 0 {
+                        Self.episodeColor
+                            .frame(width: geo.size.width * CGFloat(split.episode) / CGFloat(total))
+                    }
+                }
+            }
+            .frame(maxWidth: 240, maxHeight: 7)
+            .clipShape(Capsule())
+            .background(Color.primary.opacity(0.08), in: Capsule())
+
+            Text(countsText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct TopSitesTableView: View {
+    let topSites: [SitePieceCount]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Top sites")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("Pieces")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.bottom, 2)
+
+            Divider()
+
+            ForEach(topSites) { entry in
+                HStack {
+                    Text(entry.site)
+                        .font(.callout)
+                        .lineLimit(1)
+                    Spacer()
+                    Text("\(entry.count)")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
+                Divider()
+            }
+        }
+        .frame(maxWidth: 320, alignment: .leading)
+    }
+}
+
+private struct PieceListView: View {
+    let pieces: [Piece]
+    var limit: Int = .max
+
+    private var visiblePieces: [Piece] {
+        limit == .max ? pieces : Array(pieces.prefix(limit))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(visiblePieces) { piece in
+                PieceRowView(piece: piece)
+                Divider()
+            }
+            if pieces.count > visiblePieces.count {
+                Text("…and \(pieces.count - visiblePieces.count) more")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 6)
+            }
+        }
+    }
+}
+
+private struct PieceRowView: View {
+    let piece: Piece
+
+    private var badgeBackground: Color {
+        switch piece.kind {
+        case .article: Color.secondary.opacity(0.14)
+        case .video: Color(red: 0.753, green: 0.392, blue: 0.420).opacity(0.16)
+        case .episode: Color(red: 0.420, green: 0.561, blue: 0.753).opacity(0.18)
+        }
+    }
+
+    private var badgeForeground: Color {
+        switch piece.kind {
+        case .article: .secondary
+        case .video: Color(red: 0.65, green: 0.24, blue: 0.27)
+        case .episode: Color(red: 0.24, green: 0.41, blue: 0.65)
+        }
+    }
+
+    var body: some View {
+        Button {
+            if let url = piece.sourceURL {
+                NSWorkspace.shared.open(url)
+            }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(piece.kind.displayName.lowercased())
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(badgeForeground)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(badgeBackground, in: Capsule())
+
+                Text(piece.title)
+                    .font(.callout)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                Text("· \(piece.site)\(piece.origin.isDeepwell ? " · Deepwell" : "")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(piece.sourceURL?.absoluteString ?? "Right-click to open note")
+        .contextMenu {
+            if let url = piece.sourceURL {
+                Button("Open Link in Browser") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+
+            switch piece.origin {
+            case .clippings(let fileURL):
+                Button("Open Clipping Note") {
+                    NSWorkspace.shared.open(fileURL)
+                }
+                Button("Reveal in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+                }
+            case .deepwell(_, let fileURL):
+                Button("Open Deepwell Item") {
+                    NSWorkspace.shared.open(fileURL)
+                }
+                Button("Reveal in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+                }
             }
         }
     }

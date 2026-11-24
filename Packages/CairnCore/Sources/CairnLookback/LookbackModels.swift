@@ -76,6 +76,62 @@ public struct LookbackCompletion: Identifiable, Hashable, Sendable {
     }
 }
 
+/// Counts of pieces by `PieceKind` for a month summary (spec §9).
+public struct PieceKindSplit: Hashable, Sendable {
+    public var article: Int
+    public var video: Int
+    public var episode: Int
+
+    public var total: Int { article + video + episode }
+
+    public init(article: Int = 0, video: Int = 0, episode: Int = 0) {
+        self.article = article
+        self.video = video
+        self.episode = episode
+    }
+
+    public init(pieces: [Piece]) {
+        var articles = 0
+        var videos = 0
+        var episodes = 0
+        for piece in pieces {
+            switch piece.kind {
+            case .article: articles += 1
+            case .video: videos += 1
+            case .episode: episodes += 1
+            }
+        }
+        self.article = articles
+        self.video = videos
+        self.episode = episodes
+    }
+
+    public func count(for kind: PieceKind) -> Int {
+        switch kind {
+        case .article: article
+        case .video: video
+        case .episode: episode
+        }
+    }
+
+    public func fraction(for kind: PieceKind) -> Double {
+        guard total > 0 else { return 0 }
+        return Double(count(for: kind)) / Double(total)
+    }
+}
+
+/// Piece count for one site in a month's top sites summary (spec §9).
+public struct SitePieceCount: Identifiable, Hashable, Sendable {
+    public var id: String { site }
+    public var site: String
+    public var count: Int
+
+    public init(site: String, count: Int) {
+        self.site = site
+        self.count = count
+    }
+}
+
 /// Which detail view is currently open below the look-back calendars (spec §9).
 public enum LookbackSelection: Hashable, Sendable {
     case day(CalendarDate)
@@ -91,20 +147,28 @@ public struct LookbackDayData: Identifiable, Hashable, Sendable {
     public var isToday: Bool
     public var isFuture: Bool
     public var completions: [LookbackCompletion]
+    public var pieces: [Piece]
+    public var shadeLevel: Double
 
     public var hasCompletion: Bool { !completions.isEmpty }
     public var completionCount: Int { completions.count }
+    public var hasPieces: Bool { !pieces.isEmpty }
+    public var pieceCount: Int { pieces.count }
 
     public init(
         date: CalendarDate,
         isToday: Bool = false,
         isFuture: Bool = false,
-        completions: [LookbackCompletion] = []
+        completions: [LookbackCompletion] = [],
+        pieces: [Piece] = [],
+        shadeLevel: Double = 0
     ) {
         self.date = date
         self.isToday = isToday
         self.isFuture = isFuture
         self.completions = completions
+        self.pieces = pieces
+        self.shadeLevel = shadeLevel
     }
 }
 
@@ -131,8 +195,12 @@ public struct LookbackMonthData: Identifiable, Hashable, Sendable {
     public var leadingEmptyCount: Int
     public var days: [LookbackDayData]
     public var completions: [LookbackCompletion]
+    public var pieces: [Piece]
+    public var kindSplit: PieceKindSplit
+    public var topSites: [SitePieceCount]
 
     public var completionCount: Int { completions.count }
+    public var pieceCount: Int { pieces.count }
 
     public var cells: [CalendarCell] {
         (0..<leadingEmptyCount).map { CalendarCell.empty(index: $0) } + days.map { CalendarCell.day($0) }
@@ -150,7 +218,9 @@ public struct LookbackMonthData: Identifiable, Hashable, Sendable {
         weekdaySymbols: [String],
         leadingEmptyCount: Int,
         days: [LookbackDayData],
-        completions: [LookbackCompletion]
+        completions: [LookbackCompletion],
+        pieces: [Piece] = [],
+        topSiteLimit: Int = 6
     ) {
         self.year = year
         self.month = month
@@ -160,18 +230,42 @@ public struct LookbackMonthData: Identifiable, Hashable, Sendable {
         self.leadingEmptyCount = leadingEmptyCount
         self.days = days
         self.completions = completions
+        self.pieces = pieces
+        self.kindSplit = PieceKindSplit(pieces: pieces)
+
+        var countsBySite: [String: Int] = [:]
+        for piece in pieces {
+            countsBySite[piece.site, default: 0] += 1
+        }
+        self.topSites = countsBySite
+            .map { SitePieceCount(site: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
+                return lhs.site < rhs.site
+            }
+            .prefix(topSiteLimit)
+            .map { $0 }
     }
 }
 
-/// All 12 months of look-back data for a single year, plus library-wide undated completions.
+/// All 12 months of look-back data for a single year, plus library-wide undated finishes.
 public struct LookbackYearData: Hashable, Sendable {
     public var year: Int
     public var today: CalendarDate
     public var months: [LookbackMonthData]
     public var undatedCompletions: [LookbackCompletion]
+    public var undatedPieces: [Piece]
 
     public var totalCompletionCount: Int {
         months.reduce(0) { $0 + $1.completionCount }
+    }
+
+    public var totalPieceCount: Int {
+        months.reduce(0) { $0 + $1.pieceCount }
+    }
+
+    public var totalUndatedCount: Int {
+        undatedCompletions.count + undatedPieces.count
     }
 
     public func month(_ monthNumber: Int) -> LookbackMonthData? {
@@ -189,7 +283,7 @@ public struct LookbackYearData: Hashable, Sendable {
         }
         let latestDay = months
             .flatMap(\.days)
-            .filter(\.hasCompletion)
+            .filter { $0.hasCompletion || $0.hasPieces }
             .map(\.date)
             .max()
         return .day(latestDay ?? CalendarDate(year: year, month: 1, day: 1))
@@ -199,16 +293,18 @@ public struct LookbackYearData: Hashable, Sendable {
         year: Int,
         today: CalendarDate,
         months: [LookbackMonthData],
-        undatedCompletions: [LookbackCompletion]
+        undatedCompletions: [LookbackCompletion],
+        undatedPieces: [Piece] = []
     ) {
         self.year = year
         self.today = today
         self.months = months
         self.undatedCompletions = undatedCompletions
+        self.undatedPieces = undatedPieces
     }
 }
 
-/// Pure view-model builder for the look-back calendars and completion summaries (spec §9).
+/// Pure view-model builder for the look-back calendars and completion/piece summaries (spec §9).
 public enum LookbackBuilder {
     public static var defaultCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -239,6 +335,7 @@ public enum LookbackBuilder {
 
     public static func availableYears(
         from items: [Item],
+        pieces: [Piece] = [],
         today: CalendarDate = .today()
     ) -> [Int] {
         var years: Set<Int> = [today.year]
@@ -247,30 +344,50 @@ public enum LookbackBuilder {
                 years.insert(placed.year)
             }
         }
+        for piece in pieces {
+            if let finished = piece.finishedAt {
+                years.insert(finished.year)
+            }
+        }
         return years.sorted(by: >)
     }
 
     public static func buildYear(
         _ year: Int,
         from items: [Item],
+        pieces: [Piece] = [],
         today: CalendarDate = .today(),
         calendar: Calendar = defaultCalendar
     ) -> LookbackYearData {
         let allCompletions = extractCompletions(from: items)
         var completionsByDate: [CalendarDate: [LookbackCompletion]] = [:]
-        var undated: [LookbackCompletion] = []
+        var undatedCompletions: [LookbackCompletion] = []
 
         for completion in allCompletions {
             guard let placed = completion.placedDate else {
-                undated.append(completion)
+                undatedCompletions.append(completion)
                 continue
             }
             if placed.year == year {
                 completionsByDate[placed, default: []].append(completion)
             }
         }
+        undatedCompletions.sort(by: completionSortOrder)
 
-        undated.sort(by: completionSortOrder)
+        var piecesByDate: [CalendarDate: [Piece]] = [:]
+        var undatedPieces: [Piece] = []
+        for piece in pieces {
+            guard let finished = piece.finishedAt else {
+                undatedPieces.append(piece)
+                continue
+            }
+            if finished.year == year {
+                piecesByDate[finished, default: []].append(piece)
+            }
+        }
+        undatedPieces.sort(by: pieceSortOrder)
+
+        let maxDailyPieces = piecesByDate.values.map(\.count).max() ?? 0
 
         let weekdaySymbols = rotatedWeekdaySymbols(for: calendar)
         let monthSymbols = calendar.monthSymbols
@@ -288,16 +405,26 @@ public enum LookbackBuilder {
             var days: [LookbackDayData] = []
             days.reserveCapacity(daysInMonth)
             var monthCompletions: [LookbackCompletion] = []
+            var monthPieces: [Piece] = []
 
             for dayNum in 1...daysInMonth {
                 let date = CalendarDate(year: year, month: monthIndex, day: dayNum)
                 let dayCompletions = (completionsByDate[date] ?? []).sorted(by: completionSortOrder)
+                let dayPieces = (piecesByDate[date] ?? []).sorted(by: pieceSortOrder)
+                let shadeLevel = maxDailyPieces > 0
+                    ? Double(dayPieces.count) / Double(maxDailyPieces)
+                    : 0
+
                 monthCompletions.append(contentsOf: dayCompletions)
+                monthPieces.append(contentsOf: dayPieces)
+
                 days.append(LookbackDayData(
                     date: date,
                     isToday: date == today,
                     isFuture: date > today,
-                    completions: dayCompletions
+                    completions: dayCompletions,
+                    pieces: dayPieces,
+                    shadeLevel: shadeLevel
                 ))
             }
 
@@ -316,7 +443,8 @@ public enum LookbackBuilder {
                 weekdaySymbols: weekdaySymbols,
                 leadingEmptyCount: leadingEmptyCount,
                 days: days,
-                completions: monthCompletions
+                completions: monthCompletions,
+                pieces: monthPieces
             ))
         }
 
@@ -324,7 +452,8 @@ public enum LookbackBuilder {
             year: year,
             today: today,
             months: months,
-            undatedCompletions: undated
+            undatedCompletions: undatedCompletions,
+            undatedPieces: undatedPieces
         )
     }
 
@@ -352,6 +481,14 @@ public enum LookbackBuilder {
         }
         if (lhs.season ?? 0) != (rhs.season ?? 0) {
             return (lhs.season ?? 0) < (rhs.season ?? 0)
+        }
+        return lhs.id < rhs.id
+    }
+
+    private static func pieceSortOrder(_ lhs: Piece, _ rhs: Piece) -> Bool {
+        let titleOrder = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        if titleOrder != .orderedSame {
+            return titleOrder == .orderedAscending
         }
         return lhs.id < rhs.id
     }

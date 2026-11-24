@@ -5,6 +5,7 @@ import CairnModel
 import CairnLibrary
 import CairnQueue
 import CairnMetadata
+import CairnPieces
 
 enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case queue
@@ -58,6 +59,10 @@ final class AppModel {
 
     private(set) var phase: Phase = .opening
     private(set) var snapshot = LibrarySnapshot(items: [], queueOrder: [], config: .default)
+    private(set) var pieces: [Piece] = []
+    private(set) var clippingsFolderURL: URL
+    private(set) var isUsingCustomClippingsBookmark: Bool
+    private(set) var clippingsStatusMessage: String?
     private(set) var errorMessage: String?
     var selectedSection: SidebarSection = .queue
     var queuePath: [UUID] = []
@@ -71,13 +76,18 @@ final class AppModel {
     private let tmdbClient: TMDBClient?
 
     private let folderStore = LibraryFolderStore()
+    private let bookmarkStore = BookmarkStore()
     private var libraryStore: LibraryStore?
     private var watcher: LibraryWatcher?
+    private var clippingsWatcher: ClippingsWatcher?
+    private var clippingsAccess: SecurityScopedAccess?
+    private var watchedClippingsURL: URL?
     private var identityObserver: NSObjectProtocol?
     private var activeObserver: NSObjectProtocol?
     private var opening = false
     private var isRefreshingTMDB = false
     private var reloadTask: Task<Void, Never>?
+    private var clippingsReloadTask: Task<Void, Never>?
 
     var location: LibraryLocation? {
         if case .ready(let loc) = phase { loc } else { nil }
@@ -114,6 +124,10 @@ final class AppModel {
     }
 
     init() {
+        let resolvedClippings = bookmarkStore.resolveClippings()
+        self.clippingsFolderURL = resolvedClippings.url
+        self.isUsingCustomClippingsBookmark = resolvedClippings.isCustomBookmark
+
         let limiter = RateLimiter()
         self.rateLimiter = limiter
         self.coverCache = CoverCache(rateLimiter: limiter)
@@ -195,6 +209,7 @@ final class AppModel {
                 libraryStore = LibraryStore(root: loc.url)
                 snapshot = snap
                 startWatcher(at: loc)
+                loadClippings()
                 Task { @MainActor [weak self] in
                     await self?.refreshStaleTMDBItems()
                 }
@@ -204,6 +219,7 @@ final class AppModel {
 
     func refresh(triggerTMDBRefresh: Bool = false) {
         guard let libraryStore else { return }
+        let previousSiteLists = snapshot.config.siteLists
         reloadTask?.cancel()
         reloadTask = Task { @MainActor [weak self] in
             let result: Result<LibrarySnapshot, Error> = await Task.detached {
@@ -217,6 +233,9 @@ final class AppModel {
                 self.snapshot = snap
                 if self.errorMessage?.hasPrefix("Refresh failed:") == true {
                     self.errorMessage = nil
+                }
+                if snap.config.siteLists != previousSiteLists {
+                    self.loadClippings()
                 }
                 if triggerTMDBRefresh {
                     await self.refreshStaleTMDBItems()
@@ -443,6 +462,94 @@ final class AppModel {
             refresh()
         } catch {
             errorMessage = "Could not clear ignored IDs: \(error.localizedDescription)"
+        }
+    }
+
+    func setClippingsFolder(_ url: URL) {
+        let tempAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if tempAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            try bookmarkStore.saveBookmark(for: url, key: .clippings)
+            resetClippingsWatcherAndAccess()
+            loadClippings()
+        } catch {
+            clippingsStatusMessage = "Could not save folder permission: \(error.localizedDescription)"
+        }
+    }
+
+    func resetClippingsFolderToDefault() {
+        bookmarkStore.clearBookmark(for: .clippings)
+        resetClippingsWatcherAndAccess()
+        loadClippings()
+    }
+
+    func updateSiteLists(_ siteLists: SiteLists) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        var updatedConfig = snapshot.config
+        updatedConfig.siteLists = siteLists
+        do {
+            try libraryStore.configStore.save(updatedConfig)
+            snapshot.config = updatedConfig
+            errorMessage = nil
+            loadClippings()
+        } catch {
+            errorMessage = "Could not save site lists: \(error.localizedDescription)"
+        }
+    }
+
+    func loadClippings() {
+        clippingsReloadTask?.cancel()
+        let resolved = bookmarkStore.resolveClippings()
+        clippingsFolderURL = resolved.url
+        isUsingCustomClippingsBookmark = resolved.isCustomBookmark
+
+        if watchedClippingsURL != resolved.url {
+            resetClippingsWatcherAndAccess()
+            clippingsAccess = resolved.startAccessing()
+            watchedClippingsURL = resolved.url
+            startClippingsWatcher(at: resolved.url)
+        }
+
+        let siteLists = snapshot.config.siteLists
+        clippingsReloadTask = Task { @MainActor [weak self] in
+            let result: Result<[Piece], Error> = await Task.detached {
+                Result { try ClippingsReader.readAll(in: resolved.url, siteLists: siteLists) }
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            switch result {
+            case .success(let loaded):
+                self.pieces = loaded
+                self.clippingsStatusMessage = nil
+            case .failure(let error as CocoaError) where error.code == .fileReadNoPermission:
+                self.pieces = []
+                self.clippingsStatusMessage = "Choose the Clippings folder in Settings to grant read access."
+            case .failure(let error as CocoaError) where error.code == .fileReadNoSuchFile:
+                self.pieces = []
+                self.clippingsStatusMessage = "Folder not found: \(resolved.url.path)"
+            case .failure(let error):
+                self.pieces = []
+                self.clippingsStatusMessage = "Could not read Clippings: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func resetClippingsWatcherAndAccess() {
+        clippingsWatcher?.stop()
+        clippingsWatcher = nil
+        clippingsAccess?.stop()
+        clippingsAccess = nil
+        watchedClippingsURL = nil
+    }
+
+    private func startClippingsWatcher(at url: URL) {
+        clippingsWatcher?.stop()
+        clippingsWatcher = ClippingsWatcher(url: url) { [weak self] in
+            Task { @MainActor in self?.loadClippings() }
         }
     }
 

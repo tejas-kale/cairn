@@ -270,4 +270,70 @@ final class LookbackBuilderTests: XCTestCase {
         XCTAssertEqual(year2015.month(6)?.completionCount, 1)
         XCTAssertEqual(year2015.defaultSelection, .day(CalendarDate(year: 2015, month: 6, day: 1)))
     }
+
+    func testPiecesShadingNormalizationMonthSummariesAndUndatedPieces() {
+        let noteURL = FileManager.default.temporaryDirectory.appendingPathComponent("note.md")
+        let today = CalendarDate(year: 2026, month: 11, day: 24)
+
+        let pieces: [Piece] = [
+            // Nov 10: 4 pieces (busiest day -> shadeLevel 1.0)
+            Piece(id: "p1", title: "A1", sourceURL: URL(string: "https://economist.com/1"), kind: .article, finishedAt: CalendarDate(year: 2026, month: 11, day: 10), origin: .clippings(noteURL)),
+            Piece(id: "p2", title: "A2", sourceURL: URL(string: "https://economist.com/2"), kind: .article, finishedAt: CalendarDate(year: 2026, month: 11, day: 10), origin: .clippings(noteURL)),
+            Piece(id: "p3", title: "V1", sourceURL: URL(string: "https://youtube.com/watch?v=1"), kind: .video, finishedAt: CalendarDate(year: 2026, month: 11, day: 10), origin: .clippings(noteURL)),
+            Piece(id: "p4", title: "E1", sourceURL: URL(string: "https://npr.org/ep1"), kind: .episode, finishedAt: CalendarDate(year: 2026, month: 11, day: 10), origin: .clippings(noteURL)),
+            // Nov 11: 1 piece -> shadeLevel 0.25
+            Piece(id: "p5", title: "A3", sourceURL: URL(string: "https://simonwillison.net/1"), kind: .article, finishedAt: CalendarDate(year: 2026, month: 11, day: 11), origin: .clippings(noteURL)),
+            // Oct 5: 2 pieces -> shadeLevel 0.5
+            Piece(id: "p6", title: "A4", sourceURL: URL(string: "https://economist.com/3"), kind: .article, finishedAt: CalendarDate(year: 2026, month: 10, day: 5), origin: .clippings(noteURL)),
+            Piece(id: "p7", title: "A5", sourceURL: nil, kind: .article, finishedAt: CalendarDate(year: 2026, month: 10, day: 5), origin: .clippings(noteURL)),
+            // Different year (2024)
+            Piece(id: "p8", title: "Old Piece", sourceURL: URL(string: "https://economist.com/old"), kind: .article, finishedAt: CalendarDate(year: 2024, month: 8, day: 1), origin: .clippings(noteURL)),
+            // Undated piece
+            Piece(id: "p9", title: "Undated Piece", sourceURL: nil, kind: .article, finishedAt: nil, origin: .clippings(noteURL)),
+        ]
+
+        let years = LookbackBuilder.availableYears(from: [], pieces: pieces, today: today)
+        XCTAssertEqual(years, [2026, 2024])
+
+        let year2026 = LookbackBuilder.buildYear(2026, from: [], pieces: pieces, today: today)
+        XCTAssertEqual(year2026.totalPieceCount, 7)
+        XCTAssertEqual(year2026.undatedPieces.map(\.title), ["Undated Piece"])
+        XCTAssertEqual(year2026.totalUndatedCount, 1)
+
+        // Shading relative to busiest day (4 pieces on Nov 10)
+        let nov10 = try! XCTUnwrap(year2026.day(CalendarDate(year: 2026, month: 11, day: 10)))
+        XCTAssertEqual(nov10.pieceCount, 4)
+        XCTAssertEqual(nov10.shadeLevel, 1.0, accuracy: 0.0001)
+
+        let nov11 = try! XCTUnwrap(year2026.day(CalendarDate(year: 2026, month: 11, day: 11)))
+        XCTAssertEqual(nov11.pieceCount, 1)
+        XCTAssertEqual(nov11.shadeLevel, 0.25, accuracy: 0.0001)
+
+        let oct5 = try! XCTUnwrap(year2026.day(CalendarDate(year: 2026, month: 10, day: 5)))
+        XCTAssertEqual(oct5.pieceCount, 2)
+        XCTAssertEqual(oct5.shadeLevel, 0.5, accuracy: 0.0001)
+
+        let nov12 = try! XCTUnwrap(year2026.day(CalendarDate(year: 2026, month: 11, day: 12)))
+        XCTAssertEqual(nov12.pieceCount, 0)
+        XCTAssertEqual(nov12.shadeLevel, 0.0, accuracy: 0.0001)
+
+        // Month summary: piece count, kind split, top sites
+        let nov = try! XCTUnwrap(year2026.month(11))
+        XCTAssertEqual(nov.pieceCount, 5)
+        XCTAssertEqual(nov.kindSplit.article, 3)
+        XCTAssertEqual(nov.kindSplit.video, 1)
+        XCTAssertEqual(nov.kindSplit.episode, 1)
+        XCTAssertEqual(nov.kindSplit.total, 5)
+        XCTAssertEqual(nov.topSites.first?.site, "economist.com")
+        XCTAssertEqual(nov.topSites.first?.count, 2)
+        XCTAssertEqual(nov.topSites.map(\.site), ["economist.com", "npr.org", "simonwillison.net", "youtube.com"])
+
+        // Zero pieces year has shadeLevel 0 everywhere
+        let emptyYear = LookbackBuilder.buildYear(2025, from: [], pieces: pieces, today: today)
+        XCTAssertTrue(emptyYear.months.flatMap(\.days).allSatisfy { $0.shadeLevel == 0 })
+
+        // Past year default selection picks latest day with pieces if no completions
+        let year2024 = LookbackBuilder.buildYear(2024, from: [], pieces: pieces, today: today)
+        XCTAssertEqual(year2024.defaultSelection, .day(CalendarDate(year: 2024, month: 8, day: 1)))
+    }
 }
