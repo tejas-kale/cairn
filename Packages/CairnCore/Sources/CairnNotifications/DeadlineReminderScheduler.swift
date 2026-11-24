@@ -15,7 +15,11 @@ public actor DeadlineReminderScheduler {
         self.calendar = calendar
     }
 
+    /// The most recent reconcile; each new call waits for it so overlapping calls apply in call order.
+    private var lastReconcile: Task<Void, Never>?
+
     /// Reconciles pending `cairn.deadline.*` notifications with the current planned set.
+    /// Calls run one at a time in call order, so the latest call's state always wins.
     @discardableResult
     public func reconcile(
         items: [Item],
@@ -23,6 +27,28 @@ public actor DeadlineReminderScheduler {
         settings: DeadlineReminderSettings = .default,
         today: CalendarDate? = nil,
         now: Date = Date()
+    ) async throws -> [ScheduledDeadlineNotification] {
+        let previous = lastReconcile
+        let work = Task { () async throws -> [ScheduledDeadlineNotification] in
+            await previous?.value
+            return try await self.performReconcile(
+                items: items,
+                pace: pace,
+                settings: settings,
+                today: today,
+                now: now
+            )
+        }
+        lastReconcile = Task { _ = try? await work.value }
+        return try await work.value
+    }
+
+    private func performReconcile(
+        items: [Item],
+        pace: PaceSettings,
+        settings: DeadlineReminderSettings,
+        today: CalendarDate?,
+        now: Date
     ) async throws -> [ScheduledDeadlineNotification] {
         let planned = Self.plannedNotifications(
             items: items,

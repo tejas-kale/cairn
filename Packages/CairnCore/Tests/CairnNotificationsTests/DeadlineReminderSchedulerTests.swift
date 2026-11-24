@@ -405,6 +405,37 @@ final class DeadlineReminderSchedulerTests: XCTestCase {
         XCTAssertEqual(DeadlineReminderScheduler.formatTime(hour: 25, minute: -3), "09:00")
     }
 
+    func testOverlappingReconcilesApplyInCallOrderSoClearingDeadlineStillCancels() async throws {
+        let client = GatedNotificationCenterClient()
+        let scheduler = DeadlineReminderScheduler(client: client, calendar: utcCalendar)
+        let bookID = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
+        var book = makeBook(id: bookID, title: "Dune", pages: 600,
+                            deadline: Deadline(date: calendarDate(2026, 3, 20)))
+        let today = calendarDate(2026, 1, 10)
+        let now = utcDate(2026, 1, 10, hour: 8, minute: 0)
+
+        // First reconcile (deadline set) is held at the authorisation prompt.
+        let withDeadline = [book]
+        let first = Task {
+            try await scheduler.reconcile(items: withDeadline, today: today, now: now)
+        }
+        await client.waitUntilAuthorizationRequested()
+
+        // Second reconcile (deadline cleared) is called while the first is still in flight.
+        book.deadline = nil
+        let withoutDeadline = [book]
+        let second = Task {
+            try await scheduler.reconcile(items: withoutDeadline, today: today, now: now)
+        }
+        await client.waitForPendingReads(2, timeout: 0.3)
+
+        client.releaseAuthorization()
+        _ = try await first.value
+        _ = try await second.value
+
+        XCTAssertEqual(client.pendingIdentifiersSnapshot, [])
+    }
+
     private func tryUnwrap<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) -> T {
         if let value { return value }
         XCTFail("Unexpected nil value", file: file, line: line)
@@ -476,6 +507,78 @@ private final class MockNotificationCenterClient: NotificationCenterClient, @unc
         pendingIDs.removeAll { removeSet.contains($0) }
         for id in removeSet {
             addedByIdentifier.removeValue(forKey: id)
+        }
+    }
+}
+
+/// Holds `requestAuthorization()` until released, so a test can overlap two reconciles.
+private final class GatedNotificationCenterClient: NotificationCenterClient, @unchecked Sendable {
+    private let lock = NSLock()
+    private var pendingIDs: [String] = []
+    private var pendingReads = 0
+    private var authorizationRequested = false
+    private var released = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    var pendingIdentifiersSnapshot: [String] {
+        lock.withLock { pendingIDs }
+    }
+
+    func waitUntilAuthorizationRequested() async {
+        while !lock.withLock({ authorizationRequested }) {
+            await Task.yield()
+        }
+    }
+
+    /// Waits until `count` pending reads have happened, or the timeout passes.
+    func waitForPendingReads(_ count: Int, timeout: TimeInterval) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while lock.withLock({ pendingReads }) < count, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    func releaseAuthorization() {
+        let toResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            released = true
+            let current = waiters
+            waiters = []
+            return current
+        }
+        toResume.forEach { $0.resume() }
+    }
+
+    func requestAuthorization() async throws -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let resumeNow: Bool = lock.withLock {
+                authorizationRequested = true
+                if released { return true }
+                waiters.append(continuation)
+                return false
+            }
+            if resumeNow { continuation.resume() }
+        }
+        return true
+    }
+
+    func pendingNotificationIdentifiers() async -> [String] {
+        lock.withLock {
+            pendingReads += 1
+            return pendingIDs
+        }
+    }
+
+    func add(_ request: ScheduledDeadlineNotification) async throws {
+        lock.withLock {
+            pendingIDs.removeAll { $0 == request.identifier }
+            pendingIDs.append(request.identifier)
+        }
+    }
+
+    func removePending(identifiers: [String]) {
+        let removeSet = Set(identifiers)
+        lock.withLock {
+            pendingIDs.removeAll { removeSet.contains($0) }
         }
     }
 }
