@@ -99,6 +99,10 @@ How far the current attempt has got, in the item's own unit: pages or percent, l
 A finished attempt, or the finishing of one season of a series, with a date and how precise that date is. An item can have several completions.
 _Avoid_: Read, watch, finish date
 
+**Rating**:
+The user's current view of an item, as 1 to 5 whole stars. An item has at most one rating, and rating it again replaces it. A rating imported on another scale keeps its original value.
+_Avoid_: Score, review
+
 **Date precision**:
 How exactly a date is known: day, month, year, or unknown.
 
