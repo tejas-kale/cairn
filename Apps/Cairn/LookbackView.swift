@@ -1,0 +1,503 @@
+import AppKit
+import SwiftUI
+import CairnLookback
+import CairnMetadata
+import CairnModel
+
+struct LookbackView: View {
+    @Bindable var model: AppModel
+
+    @State private var selectedYear: Int = CalendarDate.today().year
+    @State private var selection: LookbackSelection = .day(.today())
+
+    private var today: CalendarDate { .today() }
+
+    private var items: [Item] {
+        model.snapshot.items.map(\.item)
+    }
+
+    private var availableYears: [Int] {
+        LookbackBuilder.availableYears(from: items, today: today)
+    }
+
+    private var yearData: LookbackYearData {
+        LookbackBuilder.buildYear(selectedYear, from: items, today: today)
+    }
+
+    private var selectedYearIndex: Int? {
+        availableYears.firstIndex(of: selectedYear)
+    }
+
+    private var canStepEarlier: Bool {
+        guard let idx = selectedYearIndex else { return false }
+        return idx + 1 < availableYears.count
+    }
+
+    private var canStepLater: Bool {
+        guard let idx = selectedYearIndex else { return false }
+        return idx > 0
+    }
+
+    var body: some View {
+        NavigationStack(path: $model.lookBackPath) {
+            VStack(spacing: 0) {
+                LibraryStatusBanners(model: model)
+
+                if model.phase == .opening {
+                    ProgressView("Opening library…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            Text("Green dot: an item finished. Click a day or a month's name.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            monthsGrid
+
+                            if !yearData.undatedCompletions.isEmpty {
+                                undatedNoteBanner(count: yearData.undatedCompletions.count)
+                            }
+
+                            Divider()
+
+                            detailSection
+                        }
+                        .padding(20)
+                    }
+                }
+            }
+            .navigationTitle("Look-back")
+            .navigationDestination(for: UUID.self) { itemID in
+                ItemDetailView(model: model, itemID: itemID)
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .automatic) {
+                    yearStepper
+
+                    Button {
+                        // Filter pop-up arrives in #33
+                    } label: {
+                        Label("Filter", systemImage: "line.3.horizontal.decrease.circle")
+                    }
+                    .disabled(true)
+                    .help("Look-back filters")
+                }
+            }
+        }
+    }
+
+    private var yearStepper: some View {
+        HStack(spacing: 4) {
+            Button {
+                stepYear(by: 1)
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .disabled(!canStepEarlier)
+            .help("Earlier year")
+
+            Text(String(selectedYear))
+                .font(.headline.monospacedDigit())
+                .frame(minWidth: 44)
+
+            Button {
+                stepYear(by: -1)
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .disabled(!canStepLater)
+            .help("Later year")
+        }
+    }
+
+    private func stepYear(by delta: Int) {
+        guard let idx = selectedYearIndex else { return }
+        let targetIndex = idx + delta
+        guard availableYears.indices.contains(targetIndex) else { return }
+        let nextYear = availableYears[targetIndex]
+        selectedYear = nextYear
+        let nextYearData = LookbackBuilder.buildYear(nextYear, from: items, today: today)
+        selection = nextYearData.defaultSelection
+    }
+
+    private var monthsGrid: some View {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: 4),
+            alignment: .leading,
+            spacing: 18
+        ) {
+            ForEach(yearData.months) { month in
+                MonthCalendarCard(
+                    month: month,
+                    selection: selection,
+                    onSelectMonth: {
+                        selection = .month(year: month.year, month: month.month)
+                    },
+                    onSelectDay: { date in
+                        selection = .day(date)
+                    }
+                )
+            }
+        }
+    }
+
+    private func undatedNoteBanner(count: Int) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "calendar.badge.exclamationmark")
+                .foregroundStyle(.secondary)
+            Text("\(count) undated \(count == 1 ? "finish" : "finishes")")
+                .font(.callout.weight(.medium))
+            Text("·")
+                .foregroundStyle(.secondary)
+            Button("Show them") {
+                selection = .undated
+            }
+            .buttonStyle(.link)
+            .font(.callout)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder
+    private var detailSection: some View {
+        switch selection {
+        case .day(let date):
+            let dayData = yearData.day(date)
+            let monthData = yearData.month(date.month)
+            HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(formattedFullDate(date))
+                        .font(.title3.weight(.semibold))
+
+                    if let completions = dayData?.completions, !completions.isEmpty {
+                        CompletionTileGrid(completions: completions, coverCache: model.coverCache)
+                    } else {
+                        Text("No items finished this day.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let monthData {
+                    MonthSummaryPanel(month: monthData, coverCache: model.coverCache)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+        case .month(_, let monthNumber):
+            if let monthData = yearData.month(monthNumber) {
+                MonthSummaryPanel(
+                    month: monthData,
+                    coverCache: model.coverCache,
+                    titleOverride: "\(monthData.monthName) \(monthData.year)"
+                )
+            }
+
+        case .undated:
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Undated finishes · \(yearData.undatedCompletions.count)")
+                    .font(.title3.weight(.semibold))
+
+                Text("Finishes without a date (such as IMDb ratings or Goodreads rows without a Date Read) cannot be placed on a calendar.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                if yearData.undatedCompletions.isEmpty {
+                    Text("No undated finishes.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    CompletionTileGrid(
+                        completions: yearData.undatedCompletions,
+                        coverCache: model.coverCache
+                    )
+                }
+            }
+        }
+    }
+
+    private func formattedFullDate(_ date: CalendarDate) -> String {
+        guard let foundationDate = date.date(calendar: LookbackBuilder.defaultCalendar) else {
+            return date.isoString
+        }
+        return foundationDate.formatted(
+            .dateTime
+                .weekday(.wide)
+                .day(.defaultDigits)
+                .month(.wide)
+                .year(.defaultDigits)
+        )
+    }
+}
+
+private struct MonthCalendarCard: View {
+    let month: LookbackMonthData
+    let selection: LookbackSelection
+    let onSelectMonth: () -> Void
+    let onSelectDay: (CalendarDate) -> Void
+
+    private var isMonthSelected: Bool {
+        selection == .month(year: month.year, month: month.month)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
+                Button(action: onSelectMonth) {
+                    Text(month.monthName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isMonthSelected ? Color.accentColor : Color.primary)
+                }
+                .buttonStyle(.plain)
+
+                Text(month.completionCount == 1 ? "1 item" : "\(month.completionCount) items")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 7),
+                spacing: 3
+            ) {
+                ForEach(Array(month.weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
+                    Text(symbol)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+
+                ForEach(month.cells) { cell in
+                    switch cell {
+                    case .empty:
+                        Color.clear
+                            .aspectRatio(1, contentMode: .fit)
+                    case .day(let day):
+                        DaySquareView(
+                            day: day,
+                            isSelected: selection == .day(day.date),
+                            action: { onSelectDay(day.date) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct DaySquareView: View {
+    let day: LookbackDayData
+    let isSelected: Bool
+    let action: () -> Void
+
+    private var tooltipText: String {
+        if day.completionCount == 0 {
+            return day.date.isoString
+        }
+        let unit = day.completionCount == 1 ? "item" : "items"
+        return "\(day.date.isoString) · \(day.completionCount) \(unit)"
+    }
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(day.isFuture ? Color.clear : Color.primary.opacity(0.055))
+
+                Text("\(day.dayNumber)")
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(day.isFuture ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.primary))
+                    .padding(3)
+
+                if day.hasCompletion {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 6, height: 6)
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1)
+                                )
+                        }
+                    }
+                    .padding(3)
+                }
+
+                if day.isToday {
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(Color.green.opacity(0.85), lineWidth: 1.5)
+                }
+
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(Color.primary, lineWidth: 1.75)
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .contentShape(RoundedRectangle(cornerRadius: 4))
+        }
+        .buttonStyle(.plain)
+        .disabled(day.isFuture)
+        .help(tooltipText)
+    }
+}
+
+private struct MonthSummaryPanel: View {
+    let month: LookbackMonthData
+    let coverCache: CoverCache
+    var titleOverride: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(titleOverride ?? "All of \(month.monthName) \(month.year)")
+                .font(.title3.weight(.semibold))
+
+            Text("\(month.completionCount) \(month.completionCount == 1 ? "item" : "items") finished")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            if month.completions.isEmpty {
+                Text("No items finished this month.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                CompletionTileGrid(completions: month.completions, coverCache: coverCache)
+            }
+        }
+    }
+}
+
+private struct CompletionTileGrid: View {
+    let completions: [LookbackCompletion]
+    let coverCache: CoverCache
+
+    var body: some View {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 84, maximum: 96), spacing: 12, alignment: .top)],
+            alignment: .leading,
+            spacing: 14
+        ) {
+            ForEach(completions) { completion in
+                NavigationLink(value: completion.itemID) {
+                    CompletionCoverTile(completion: completion, coverCache: coverCache)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+private struct CompletionCoverTile: View {
+    let completion: LookbackCompletion
+    let coverCache: CoverCache
+
+    @State private var image: NSImage?
+
+    private var isSquareCover: Bool {
+        completion.itemType == .album || completion.itemType == .podcast
+    }
+
+    private var coverURL: URL? {
+        if let raw = completion.ids["cover_url"], let url = URL(string: raw) {
+            return url
+        }
+        if let coverID = completion.ids["open_library_cover"] ?? completion.ids["cover_id"],
+           !coverID.isEmpty {
+            return URL(string: "https://covers.openlibrary.org/b/id/\(coverID)-M.jpg")
+        }
+        if let editionOLID = completion.ids["open_library_edition"], !editionOLID.isEmpty {
+            return URL(string: "https://covers.openlibrary.org/b/olid/\(editionOLID)-M.jpg")
+        }
+        return nil
+    }
+
+    private var fallbackBackgroundColor: Color {
+        var hash = 0
+        for scalar in completion.itemTitle.unicodeScalars {
+            hash = (hash &* 31 &+ Int(scalar.value)) % 360
+        }
+        let positiveHue = Double((hash + 360) % 360) / 360.0
+        let brightness: Double = completion.itemType == .film ? 0.34 : 0.44
+        return Color(hue: positiveHue, saturation: 0.40, brightness: brightness)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ZStack(alignment: .bottomLeading) {
+                if let image {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    fallbackBackgroundColor
+                        .overlay(alignment: .topLeading) {
+                            Text(completion.itemType.displayName)
+                                .font(.system(size: 8.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .padding(5)
+                        }
+                        .overlay(alignment: .bottomLeading) {
+                            Text(completion.itemTitle)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(3)
+                                .padding(6)
+                        }
+                }
+            }
+            .frame(width: 68, height: isSquareCover ? 68 : 100)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(.primary.opacity(0.1), lineWidth: 0.5)
+            )
+
+            Text(completion.displayTitle)
+                .font(.caption.weight(.medium))
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+
+            HStack(spacing: 4) {
+                Text(completion.origin.displayName)
+                if let format = completion.format {
+                    Text("· \(format.displayName)")
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+
+            if completion.isApproximate {
+                VStack(alignment: .leading, spacing: 1) {
+                    if let approx = completion.approximateLabel {
+                        Text(approx)
+                            .font(.caption2.weight(.medium))
+                    }
+                    Text("approximate")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
+                .help("Approximate date (\(completion.precision.rawValue) precision)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: coverURL) {
+            image = nil
+            guard let coverURL else { return }
+            if let data = try? await coverCache.data(for: coverURL),
+               let decoded = NSImage(data: data) {
+                image = decoded
+            }
+        }
+    }
+}

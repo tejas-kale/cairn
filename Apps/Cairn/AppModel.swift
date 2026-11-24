@@ -55,6 +55,7 @@ final class AppModel {
     var selectedSection: SidebarSection = .queue
     var queuePath: [UUID] = []
     var nowPath: [UUID] = []
+    var lookBackPath: [UUID] = []
     var activeAddSheet: AddSheetMode?
 
     let rateLimiter: RateLimiter

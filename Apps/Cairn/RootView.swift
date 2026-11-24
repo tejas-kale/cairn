@@ -47,12 +47,7 @@ struct RootView: View {
         case .now:
             NowView(model: model)
         case .lookBack:
-            ContentUnavailableView(
-                "Look-back",
-                systemImage: "calendar",
-                description: Text("Your monthly look-back calendars of completions and pieces will appear here.")
-            )
-            .navigationTitle("Look-back")
+            LookbackView(model: model)
         }
     }
 }

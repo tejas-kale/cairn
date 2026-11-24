@@ -8,13 +8,16 @@ let package = Package(
         .library(name: "CairnModel", targets: ["CairnModel"]),
         .library(name: "CairnLibrary", targets: ["CairnLibrary"]),
         .library(name: "CairnMetadata", targets: ["CairnMetadata"]),
+        .library(name: "CairnLookback", targets: ["CairnLookback"]),
     ],
     targets: [
         .target(name: "CairnModel"),
         .target(name: "CairnLibrary", dependencies: ["CairnModel"]),
         .target(name: "CairnMetadata", dependencies: ["CairnModel"]),
+        .target(name: "CairnLookback", dependencies: ["CairnModel"]),
         .testTarget(name: "CairnModelTests", dependencies: ["CairnModel"]),
         .testTarget(name: "CairnLibraryTests", dependencies: ["CairnLibrary", "CairnModel"]),
         .testTarget(name: "CairnMetadataTests", dependencies: ["CairnMetadata", "CairnModel"]),
+        .testTarget(name: "CairnLookbackTests", dependencies: ["CairnLookback", "CairnModel"]),
     ]
 )

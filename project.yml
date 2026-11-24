@@ -30,6 +30,8 @@ targets:
         product: CairnLibrary
       - package: CairnCore
         product: CairnMetadata
+      - package: CairnCore
+        product: CairnLookback
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tejaskale.cairn
