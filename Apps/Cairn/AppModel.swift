@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 import CairnModel
 import CairnLibrary
 import CairnQueue
+import CairnNotifications
 import CairnMetadata
 import CairnPieces
 import CairnImport
@@ -36,11 +37,13 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
 enum AddSheetMode: Identifiable, Hashable {
     case add
     case lookUpAgain(StoredItem)
+    case sharedURL(URL)
 
     var id: String {
         switch self {
         case .add: "add"
         case .lookUpAgain(let stored): "lookup-\(stored.id.uuidString)"
+        case .sharedURL(let url): "shared-\(url.absoluteString)"
         }
     }
 }
@@ -63,6 +66,9 @@ final class AppModel {
     private(set) var clippingsFolderURL: URL
     private(set) var isUsingCustomClippingsBookmark: Bool
     private(set) var clippingsStatusMessage: String?
+    private(set) var deepwellFolderURL: URL?
+    private(set) var isUsingCustomDeepwellBookmark: Bool
+    private(set) var deepwellStatusMessage: String?
     private(set) var errorMessage: String?
     var selectedSection: SidebarSection = .queue
     var queuePath: [UUID] = []
@@ -92,12 +98,21 @@ final class AppModel {
     private var clippingsWatcher: ClippingsWatcher?
     private var clippingsAccess: SecurityScopedAccess?
     private var watchedClippingsURL: URL?
+    private var deepwellWatcher: DeepwellWatcher?
+    private var deepwellAccess: SecurityScopedAccess?
+    private var watchedDeepwellURL: URL?
+    private var clippingsPieces: [Piece] = []
+    private var deepwellPieces: [Piece] = []
     private var identityObserver: NSObjectProtocol?
     private var activeObserver: NSObjectProtocol?
     private var opening = false
     private var isRefreshingTMDB = false
     private var reloadTask: Task<Void, Never>?
     private var clippingsReloadTask: Task<Void, Never>?
+    private var deepwellReloadTask: Task<Void, Never>?
+    private var pendingSharedURLs: [URL] = []
+    private let deadlineScheduler: DeadlineReminderScheduler
+    private var pendingOpenItemID: UUID?
 
     var location: LibraryLocation? {
         if case .ready(let loc) = phase { loc } else { nil }
@@ -157,10 +172,14 @@ final class AppModel {
         snapshot.items.first { $0.id == id }
     }
 
-    init() {
+    init(deadlineScheduler: DeadlineReminderScheduler = DeadlineReminderScheduler()) {
+        self.deadlineScheduler = deadlineScheduler
         let resolvedClippings = bookmarkStore.resolveClippings()
         self.clippingsFolderURL = resolvedClippings.url
         self.isUsingCustomClippingsBookmark = resolvedClippings.isCustomBookmark
+        let resolvedDeepwell = bookmarkStore.resolveDeepwell()
+        self.deepwellFolderURL = resolvedDeepwell?.url
+        self.isUsingCustomDeepwellBookmark = resolvedDeepwell?.isCustomBookmark ?? false
 
         let limiter = RateLimiter()
         self.rateLimiter = limiter
@@ -201,7 +220,10 @@ final class AppModel {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refresh(triggerTMDBRefresh: true) }
+            Task { @MainActor in
+                self?.refresh(triggerTMDBRefresh: true)
+                self?.drainShareInbox()
+            }
         }
         openLibrary()
     }
@@ -225,6 +247,79 @@ final class AppModel {
 
     func openLookUpAgain(for stored: StoredItem) {
         activeAddSheet = .lookUpAgain(stored)
+    }
+
+    func handleIncomingURL(_ url: URL) {
+        if url.scheme?.lowercased() == "cairn" {
+            drainShareInbox()
+            return
+        }
+        if ShareInbox.isHTTPURL(url) {
+            enqueueSharedURL(url)
+            drainShareInbox()
+        }
+    }
+
+    func drainShareInbox() {
+        guard case .ready = phase else { return }
+        let payloads = ShareInbox(directory: SharedConfig.inboxDirectory).drain()
+        for payload in payloads {
+            enqueueSharedURL(payload.url)
+        }
+        presentNextSharedURLIfNeeded()
+    }
+
+    func presentNextSharedURLIfNeeded() {
+        guard case .ready = phase,
+              activeAddSheet == nil,
+              !pendingSharedURLs.isEmpty else {
+            return
+        }
+        let next = pendingSharedURLs.removeFirst()
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        activeAddSheet = .sharedURL(next)
+    }
+
+    private func enqueueSharedURL(_ url: URL) {
+        if case .sharedURL(let current) = activeAddSheet, current == url {
+            return
+        }
+        guard !pendingSharedURLs.contains(url) else { return }
+        pendingSharedURLs.append(url)
+    }
+
+    func openItem(id: UUID) {
+        if phase == .opening {
+            pendingOpenItemID = id
+            return
+        }
+        guard let stored = item(for: id) else { return }
+        switch stored.item.status {
+        case .queued:
+            selectedSection = .queue
+            queuePath = [id]
+        case .inProgress, .paused:
+            selectedSection = .now
+            nowPath = [id]
+        case .done, .dropped:
+            selectedSection = .lookBack
+            lookBackPath = [id]
+        }
+    }
+
+    func reconcileDeadlineReminders() {
+        guard phase != .opening else { return }
+        let items = snapshot.items.map(\.item)
+        let pace = snapshot.config.pace
+        let settings = snapshot.config.deadlineReminders
+        let scheduler = deadlineScheduler
+        Task {
+            _ = try? await scheduler.reconcile(
+                items: items,
+                pace: pace,
+                settings: settings
+            )
+        }
     }
 
     func openLibrary() {
@@ -256,6 +351,13 @@ final class AppModel {
                 pendingReviewLists = pending
                 startWatcher(at: loc)
                 loadClippings()
+                loadDeepwell()
+                drainShareInbox()
+                reconcileDeadlineReminders()
+                if let pendingID = pendingOpenItemID {
+                    pendingOpenItemID = nil
+                    openItem(id: pendingID)
+                }
                 Task { @MainActor [weak self] in
                     await self?.refreshStaleTMDBItems()
                 }
@@ -287,7 +389,9 @@ final class AppModel {
                 }
                 if snap.config.siteLists != previousSiteLists {
                     self.loadClippings()
+                    self.loadDeepwell()
                 }
+                self.reconcileDeadlineReminders()
                 if triggerTMDBRefresh {
                     await self.refreshStaleTMDBItems()
                 }
@@ -556,6 +660,31 @@ final class AppModel {
         loadClippings()
     }
 
+    func setDeepwellFolder(_ url: URL) {
+        let tempAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if tempAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            try bookmarkStore.saveBookmark(for: url, key: .deepwell)
+            resetDeepwellWatcherAndAccess()
+            loadDeepwell()
+        } catch {
+            deepwellStatusMessage = "Could not save folder permission: \(error.localizedDescription)"
+        }
+    }
+
+    func clearDeepwellFolder() {
+        deepwellReloadTask?.cancel()
+        bookmarkStore.clearBookmark(for: .deepwell)
+        resetDeepwellWatcherAndAccess()
+        deepwellFolderURL = nil
+        isUsingCustomDeepwellBookmark = false
+        deepwellStatusMessage = nil
+        deepwellPieces = []
+        pieces = PieceMerger.merge(clippingsPieces, deepwellPieces)
+    }
+
     func updateSiteLists(_ siteLists: SiteLists) {
         guard let libraryStore else {
             errorMessage = "The library is still opening."
@@ -568,6 +697,7 @@ final class AppModel {
             snapshot.config = updatedConfig
             errorMessage = nil
             loadClippings()
+            loadDeepwell()
         } catch {
             errorMessage = "Could not save site lists: \(error.localizedDescription)"
         }
@@ -594,18 +724,65 @@ final class AppModel {
             guard let self, !Task.isCancelled else { return }
             switch result {
             case .success(let loaded):
-                self.pieces = loaded
+                self.clippingsPieces = loaded
                 self.clippingsStatusMessage = nil
             case .failure(let error as CocoaError) where error.code == .fileReadNoPermission:
-                self.pieces = []
+                self.clippingsPieces = []
                 self.clippingsStatusMessage = "Choose the Clippings folder in Settings to grant read access."
             case .failure(let error as CocoaError) where error.code == .fileReadNoSuchFile:
-                self.pieces = []
+                self.clippingsPieces = []
                 self.clippingsStatusMessage = "Folder not found: \(resolved.url.path)"
             case .failure(let error):
-                self.pieces = []
+                self.clippingsPieces = []
                 self.clippingsStatusMessage = "Could not read Clippings: \(error.localizedDescription)"
             }
+            self.pieces = PieceMerger.merge(self.clippingsPieces, self.deepwellPieces)
+        }
+    }
+
+    func loadDeepwell() {
+        deepwellReloadTask?.cancel()
+        guard let resolved = bookmarkStore.resolveDeepwell() else {
+            resetDeepwellWatcherAndAccess()
+            deepwellFolderURL = nil
+            isUsingCustomDeepwellBookmark = false
+            deepwellStatusMessage = nil
+            deepwellPieces = []
+            pieces = PieceMerger.merge(clippingsPieces, deepwellPieces)
+            return
+        }
+
+        deepwellFolderURL = resolved.url
+        isUsingCustomDeepwellBookmark = resolved.isCustomBookmark
+
+        if watchedDeepwellURL != resolved.url {
+            resetDeepwellWatcherAndAccess()
+            deepwellAccess = resolved.startAccessing()
+            watchedDeepwellURL = resolved.url
+            startDeepwellWatcher(at: resolved.url)
+        }
+
+        let siteLists = snapshot.config.siteLists
+        deepwellReloadTask = Task { @MainActor [weak self] in
+            let result: Result<[Piece], Error> = await Task.detached {
+                Result { try DeepwellReader.readAll(in: resolved.url, siteLists: siteLists) }
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            switch result {
+            case .success(let loaded):
+                self.deepwellPieces = loaded
+                self.deepwellStatusMessage = nil
+            case .failure(let error as CocoaError) where error.code == .fileReadNoPermission:
+                self.deepwellPieces = []
+                self.deepwellStatusMessage = "Choose Deepwell's library folder in Settings to grant read access."
+            case .failure(let error as CocoaError) where error.code == .fileReadNoSuchFile:
+                self.deepwellPieces = []
+                self.deepwellStatusMessage = "Folder not found: \(resolved.url.path)"
+            case .failure(let error):
+                self.deepwellPieces = []
+                self.deepwellStatusMessage = "Could not read Deepwell library: \(error.localizedDescription)"
+            }
+            self.pieces = PieceMerger.merge(self.clippingsPieces, self.deepwellPieces)
         }
     }
 
@@ -621,6 +798,21 @@ final class AppModel {
         clippingsWatcher?.stop()
         clippingsWatcher = ClippingsWatcher(url: url) { [weak self] in
             Task { @MainActor in self?.loadClippings() }
+        }
+    }
+
+    private func resetDeepwellWatcherAndAccess() {
+        deepwellWatcher?.stop()
+        deepwellWatcher = nil
+        deepwellAccess?.stop()
+        deepwellAccess = nil
+        watchedDeepwellURL = nil
+    }
+
+    private func startDeepwellWatcher(at url: URL) {
+        deepwellWatcher?.stop()
+        deepwellWatcher = DeepwellWatcher(url: url) { [weak self] in
+            Task { @MainActor in self?.loadDeepwell() }
         }
     }
 
@@ -919,6 +1111,12 @@ final class AppModel {
         }
     }
 
+    func rate(stars: Int, for stored: StoredItem) {
+        mutate(stored) { item in
+            try item.rate(stars: stars)
+        }
+    }
+
     func setBoundedRun(_ bounded: Bool, for stored: StoredItem) {
         mutate(stored) { item in
             item.boundedRun = bounded
@@ -974,8 +1172,32 @@ final class AppModel {
             try libraryStore.configStore.save(updatedConfig)
             snapshot.config = updatedConfig
             errorMessage = nil
+            reconcileDeadlineReminders()
         } catch {
             errorMessage = "Could not save pace settings: \(error.localizedDescription)"
+        }
+    }
+
+    func updateDeadlineReminders(_ settings: DeadlineReminderSettings) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        let parsed = DeadlineReminderScheduler.parseTime(settings.time)
+        let sanitized = DeadlineReminderSettings(
+            enabled: settings.enabled,
+            time: DeadlineReminderScheduler.formatTime(hour: parsed.hour, minute: parsed.minute)
+        )
+        guard sanitized != snapshot.config.deadlineReminders else { return }
+        var updatedConfig = snapshot.config
+        updatedConfig.deadlineReminders = sanitized
+        do {
+            try libraryStore.configStore.save(updatedConfig)
+            snapshot.config = updatedConfig
+            errorMessage = nil
+            reconcileDeadlineReminders()
+        } catch {
+            errorMessage = "Could not save deadline reminder settings: \(error.localizedDescription)"
         }
     }
 
@@ -1098,6 +1320,7 @@ final class AppModel {
                 snapshot.queueOrder.removeAll { $0 == updated.id }
             }
             errorMessage = nil
+            reconcileDeadlineReminders()
             refresh()
         } catch {
             errorMessage = error.localizedDescription

@@ -33,16 +33,6 @@ extension AttemptFormat {
     }
 }
 
-extension Origin {
-    var displayName: String {
-        switch self {
-        case .cairn: "Cairn"
-        case .goodreads: "Goodreads"
-        case .imdb: "IMDb"
-        }
-    }
-}
-
 extension FuzzyDate {
     var displayString: String {
         rawString ?? "Unknown"

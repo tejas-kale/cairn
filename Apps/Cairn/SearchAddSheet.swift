@@ -48,6 +48,8 @@ struct SearchAddSheet: View {
         case .lookUpAgain(let stored):
             _query = State(initialValue: stored.item.title)
             _handType = State(initialValue: stored.item.type)
+        case .sharedURL(let url):
+            _query = State(initialValue: url.absoluteString)
         }
     }
 
@@ -56,11 +58,22 @@ struct SearchAddSheet: View {
         return nil
     }
 
+    private var isSharedURLMode: Bool {
+        if case .sharedURL = mode { return true }
+        return false
+    }
+
+    private var isSendToDeepwell: Bool {
+        if case .sendToDeepwell = linkResolution { return true }
+        return false
+    }
+
     private var sheetTitle: String {
-        if let existing = existingItem {
-            return "Look up “\(existing.item.title)”"
+        switch mode {
+        case .add: "Add Item"
+        case .lookUpAgain(let stored): "Look up “\(stored.item.title)”"
+        case .sharedURL: "Shared from Safari"
         }
-        return "Add Item"
     }
 
     private var parsedHandYear: Int? {
@@ -187,7 +200,7 @@ struct SearchAddSheet: View {
 
                 Spacer()
 
-                Button("Cancel") {
+                Button(isSendToDeepwell ? "Done" : "Cancel") {
                     searchTask?.cancel()
                     dismiss()
                 }
@@ -212,7 +225,7 @@ struct SearchAddSheet: View {
         .padding(20)
         .frame(width: 560, height: showingHandEntry ? 470 : 540)
         .onAppear {
-            searchFocused = true
+            searchFocused = !isSharedURLMode
             if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 triggerSearch(immediate: true)
             }
@@ -416,7 +429,11 @@ struct SearchAddSheet: View {
     private func handleLinkResolution(_ resolution: LinkResolution) {
         switch resolution {
         case .directWork(let candidate):
-            selectCandidate(candidate)
+            if isSharedURLMode {
+                candidates = [candidate]
+            } else {
+                selectCandidate(candidate)
+            }
         case .candidates(let list):
             candidates = list
         case .sendToDeepwell:
