@@ -88,6 +88,15 @@ final class DeadlineEngineTests: XCTestCase {
         XCTAssertEqual(DeadlineEngine.remainingLength(for: seriesProgress), 6)
         XCTAssertEqual(DeadlineEngine.daysRequired(for: seriesProgress, pace: pace), 6)
 
+        // A later season counts too. Cairn does not know each season's episode count, so the episode number
+        // within the season is the progress it can be sure of: S3E2 of 30 episodes leaves at most 28.
+        let laterSeasonProgress = makeItem(
+            type: .series,
+            length: ItemLength(value: 30, unit: .episodes),
+            attempts: [Attempt(start: .day(date(2026, 11, 1)), progress: .seasonEpisode(season: 3, episode: 2))]
+        )
+        XCTAssertEqual(DeadlineEngine.remainingLength(for: laterSeasonProgress), 28)
+
         // Podcast: 12 episodes, 5 completed -> 7 remaining; at 2 ep/day -> ceil(7/2) = 4 days
         let podcast = makeItem(
             type: .podcast,
