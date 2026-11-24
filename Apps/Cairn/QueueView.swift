@@ -32,10 +32,10 @@ struct QueueView: View {
                     ContentUnavailableView {
                         Label("Queue is empty", systemImage: "list.bullet")
                     } description: {
-                        Text("Add a book, film, series, album, podcast, or course by hand to start your queue.")
+                        Text("Search by title or ISBN, or add an item by hand to start your queue.")
                     } actions: {
-                        Button("Add by hand") {
-                            model.showingAddByHand = true
+                        Button("Add Item") {
+                            model.openAddSheet()
                         }
                         .buttonStyle(.borderedProminent)
                     }
@@ -43,7 +43,9 @@ struct QueueView: View {
                 } else {
                     List(model.queuedItems, id: \.id, selection: $selectedItemID) { stored in
                         NavigationLink(value: stored.id) {
-                            QueueItemRow(stored: stored)
+                            QueueItemRow(stored: stored) {
+                                model.openLookUpAgain(for: stored)
+                            }
                         }
                         .tag(stored.id)
                         .contextMenu {
@@ -61,6 +63,12 @@ struct QueueView: View {
                             } else {
                                 Button("Start") {
                                     model.startAttempt(for: stored)
+                                }
+                            }
+                            if !stored.item.hasMatch {
+                                Divider()
+                                Button("Look up again…") {
+                                    model.openLookUpAgain(for: stored)
                                 }
                             }
                             Divider()
@@ -108,6 +116,7 @@ struct QueueView: View {
 
 private struct QueueItemRow: View {
     let stored: StoredItem
+    let onLookUpAgain: () -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -129,6 +138,13 @@ private struct QueueItemRow: View {
             }
 
             Spacer()
+
+            if !stored.item.hasMatch {
+                Button("Look up again", action: onLookUpAgain)
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             Text(stored.item.type.displayName)
                 .font(.caption)

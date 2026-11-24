@@ -257,8 +257,21 @@ struct ItemDetailView: View {
     private func metadataSection(stored: StoredItem) -> some View {
         let item = stored.item
         VStack(alignment: .leading, spacing: 10) {
-            Text("Metadata")
-                .font(.headline)
+            HStack {
+                Text("Metadata")
+                    .font(.headline)
+
+                Spacer()
+
+                if !item.hasMatch {
+                    Button {
+                        model.openLookUpAgain(for: stored)
+                    } label: {
+                        Label("Look up again", systemImage: "magnifyingglass")
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
 
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
                 metadataRow("Type", item.type.displayName)

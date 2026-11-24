@@ -28,6 +28,8 @@ targets:
         product: CairnModel
       - package: CairnCore
         product: CairnLibrary
+      - package: CairnCore
+        product: CairnMetadata
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tejaskale.cairn
