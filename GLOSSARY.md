@@ -30,6 +30,20 @@ _Avoid_: Study topic, learning goal, subject
 The form the user took an item in on one attempt, such as paper, ebook or audiobook. An audiobook is a book in audio format, not a separate kind of item.
 _Avoid_: Edition, medium
 
+## Adding items
+
+**Match**:
+The work in a metadata source (Open Library, TMDB, MusicBrainz or a podcast feed) that an item is tied to. A hand-entered item has no match.
+_Avoid_: Lookup result, link
+
+**Import**:
+Reading an export file from another service (Goodreads or IMDb) into items, attempts and completions. Running the same import again adds only what is new.
+_Avoid_: Sync, migration
+
+**Review list**:
+The import rows that Cairn could not match with certainty, waiting for the user to pick a match, enter the item by hand or skip the row.
+_Avoid_: Conflicts, errors
+
 ## Pieces
 
 **Piece**:
