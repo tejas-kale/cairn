@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct CairnApp: App {
     @State private var model = AppModel()
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
         Window("Cairn", id: "main") {
@@ -10,6 +11,11 @@ struct CairnApp: App {
                 .frame(minWidth: 760, minHeight: 500)
         }
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Cairn") {
+                    openWindow(id: "about")
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Add Item…") {
                     model.openAddSheet()
@@ -25,6 +31,11 @@ struct CairnApp: App {
                 .keyboardShortcut("r", modifiers: .command)
             }
         }
+
+        Window("About Cairn", id: "about") {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
 
         Settings {
             SettingsView(model: model)

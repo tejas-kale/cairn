@@ -79,7 +79,7 @@ struct SearchAddSheet: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("Search by title or ISBN…", text: $query)
+                TextField("Search by title, ISBN, or link…", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .onSubmit {
@@ -216,7 +216,7 @@ struct SearchAddSheet: View {
                 ContentUnavailableView(
                     "Search to add an item",
                     systemImage: "magnifyingglass",
-                    description: Text("Enter a book title or paste an ISBN to look it up.")
+                    description: Text("Enter a title or paste an ISBN or link to look it up.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -271,7 +271,10 @@ struct SearchAddSheet: View {
             }
 
             let typeFilter: ItemType? = existingItem.flatMap { stored in
-                stored.item.type == .book ? .book : nil
+                switch stored.item.type {
+                case .book, .film, .series: stored.item.type
+                default: nil
+                }
             }
 
             do {
@@ -326,7 +329,7 @@ private struct CandidateRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            CoverThumbnailView(url: candidate.coverURL, coverCache: coverCache)
+            CoverThumbnailView(url: candidate.coverURL, itemType: candidate.type, coverCache: coverCache)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(candidate.title)
@@ -371,9 +374,18 @@ private struct CandidateRow: View {
 
 private struct CoverThumbnailView: View {
     let url: URL?
+    let itemType: ItemType
     let coverCache: CoverCache
 
     @State private var image: NSImage?
+
+    private var placeholderSymbol: String {
+        switch itemType {
+        case .film: "film"
+        case .series: "tv"
+        default: "book.closed"
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -384,7 +396,7 @@ private struct CoverThumbnailView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
-                Image(systemName: "book.closed")
+                Image(systemName: placeholderSymbol)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
