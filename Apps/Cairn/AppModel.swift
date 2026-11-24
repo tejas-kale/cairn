@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import CairnModel
 import CairnLibrary
+import CairnMetadata
 
 enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case queue
@@ -28,6 +29,18 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+enum AddSheetMode: Identifiable, Hashable {
+    case add
+    case lookUpAgain(StoredItem)
+
+    var id: String {
+        switch self {
+        case .add: "add"
+        case .lookUpAgain(let stored): "lookup-\(stored.id.uuidString)"
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class AppModel {
@@ -40,7 +53,11 @@ final class AppModel {
     private(set) var snapshot = LibrarySnapshot(items: [], queueOrder: [], config: .default)
     private(set) var errorMessage: String?
     var selectedSection: SidebarSection = .queue
-    var showingAddByHand = false
+    var activeAddSheet: AddSheetMode?
+
+    let rateLimiter: RateLimiter
+    let coverCache: CoverCache
+    let searchCoordinator: MetadataSearchCoordinator
 
     private let folderStore = LibraryFolderStore()
     private var libraryStore: LibraryStore?
@@ -64,6 +81,13 @@ final class AppModel {
     }
 
     init() {
+        let limiter = RateLimiter()
+        self.rateLimiter = limiter
+        self.coverCache = CoverCache(rateLimiter: limiter)
+        self.searchCoordinator = MetadataSearchCoordinator(sources: [
+            OpenLibraryClient(rateLimiter: limiter)
+        ])
+
         identityObserver = NotificationCenter.default.addObserver(
             forName: .NSUbiquityIdentityDidChange,
             object: nil,
@@ -79,6 +103,14 @@ final class AppModel {
             Task { @MainActor in self?.refresh() }
         }
         openLibrary()
+    }
+
+    func openAddSheet() {
+        activeAddSheet = .add
+    }
+
+    func openLookUpAgain(for stored: StoredItem) {
+        activeAddSheet = .lookUpAgain(stored)
     }
 
     func openLibrary() {
@@ -128,6 +160,51 @@ final class AppModel {
                     self.errorMessage = nil
                 }
             }
+        }
+    }
+
+    func searchMetadata(query: String, typeFilter: ItemType? = nil) async throws -> MetadataSearchResult {
+        try await searchCoordinator.search(query: query, typeFilter: typeFilter)
+    }
+
+    func addCandidate(_ candidate: LookupCandidate, queuePosition: QueuePosition = .bottom) async {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        do {
+            let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
+            if let coverURL = hydrated.coverURL {
+                let cache = coverCache
+                Task { _ = try? await cache.data(for: coverURL) }
+            }
+            let item = hydrated.makeItem(added: .today())
+            try libraryStore.addItem(ItemDocument(item: item, body: ""), queuePosition: queuePosition)
+            errorMessage = nil
+            refresh()
+        } catch {
+            errorMessage = "Could not add item: \(error.localizedDescription)"
+        }
+    }
+
+    func applyMatch(_ candidate: LookupCandidate, to existing: StoredItem) async {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        do {
+            let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
+            if let coverURL = hydrated.coverURL {
+                let cache = coverCache
+                Task { _ = try? await cache.data(for: coverURL) }
+            }
+            let updatedItem = hydrated.applyingMatch(to: existing.item)
+            let updatedDoc = ItemDocument(item: updatedItem, body: existing.document.body)
+            try libraryStore.updateItem(updatedDoc, at: existing.url)
+            errorMessage = nil
+            refresh()
+        } catch {
+            errorMessage = "Could not update item match: \(error.localizedDescription)"
         }
     }
 

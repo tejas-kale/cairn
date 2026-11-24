@@ -44,25 +44,33 @@ struct QueueView: View {
                 ContentUnavailableView {
                     Label("Queue is empty", systemImage: "list.bullet")
                 } description: {
-                    Text("Add a book, film, series, album, podcast, or course by hand to start your queue.")
+                    Text("Search by title or ISBN, or add an item by hand to start your queue.")
                 } actions: {
-                    Button("Add by hand") {
-                        model.showingAddByHand = true
+                    Button("Add Item") {
+                        model.openAddSheet()
                     }
                     .buttonStyle(.borderedProminent)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(model.queuedItems) { stored in
-                    QueueItemRow(stored: stored)
-                        .contextMenu {
-                            Button("Open in Editor") {
-                                NSWorkspace.shared.open(stored.url)
+                    QueueItemRow(stored: stored) {
+                        model.openLookUpAgain(for: stored)
+                    }
+                    .contextMenu {
+                        if !stored.item.hasMatch {
+                            Button("Look up again…") {
+                                model.openLookUpAgain(for: stored)
                             }
-                            Button("Reveal in Finder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([stored.url])
-                            }
+                            Divider()
                         }
+                        Button("Open in Editor") {
+                            NSWorkspace.shared.open(stored.url)
+                        }
+                        Button("Reveal in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([stored.url])
+                        }
+                    }
                 }
                 .listStyle(.inset)
             }
@@ -72,6 +80,7 @@ struct QueueView: View {
 
 private struct QueueItemRow: View {
     let stored: StoredItem
+    let onLookUpAgain: () -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -93,6 +102,13 @@ private struct QueueItemRow: View {
             }
 
             Spacer()
+
+            if !stored.item.hasMatch {
+                Button("Look up again", action: onLookUpAgain)
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             Text(stored.item.type.displayName)
                 .font(.caption)

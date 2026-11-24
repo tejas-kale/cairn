@@ -11,8 +11,8 @@ struct CairnApp: App {
         }
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Add by hand…") {
-                    model.showingAddByHand = true
+                Button("Add Item…") {
+                    model.openAddSheet()
                 }
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(model.phase == .opening)

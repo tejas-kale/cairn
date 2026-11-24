@@ -26,17 +26,16 @@ struct RootView: View {
                 .help("Refresh library from disk")
 
                 Button {
-                    model.showingAddByHand = true
+                    model.openAddSheet()
                 } label: {
-                    Label("Add by hand", systemImage: "plus")
+                    Label("Add Item", systemImage: "plus")
                 }
                 .disabled(model.phase == .opening)
+                .help("Add an item by search, ISBN, or by hand")
             }
         }
-        .sheet(isPresented: $model.showingAddByHand) {
-            AddByHandSheet { type, title, year, creator in
-                model.addItemByHand(type: type, title: title, year: year, creator: creator)
-            }
+        .sheet(item: $model.activeAddSheet) { mode in
+            SearchAddSheet(model: model, mode: mode)
         }
     }
 

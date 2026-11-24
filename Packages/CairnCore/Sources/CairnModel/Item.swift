@@ -361,6 +361,11 @@ public struct Item: Hashable, Sendable {
         self.extraFrontmatter = extraFrontmatter
     }
 
+    /// Whether this item is tied to a metadata source match (GLOSSARY.md: Match).
+    public var hasMatch: Bool {
+        !ids.isEmpty
+    }
+
     /// Status derived strictly from `queued` and `attempts` (spec §3).
     public var status: ItemStatus {
         if queued { return .queued }
