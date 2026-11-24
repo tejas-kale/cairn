@@ -23,6 +23,7 @@ targets:
     platform: macOS
     sources:
       - Apps/Cairn
+      - Apps/Shared
     dependencies:
       - package: CairnCore
         product: CairnModel
@@ -38,6 +39,8 @@ targets:
         product: CairnLookback
       - package: CairnCore
         product: CairnImport
+      - target: CairnShareExtension
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tejaskale.cairn
@@ -67,3 +70,26 @@ targets:
           - iCloud.com.tejaskale.cairn
         com.apple.developer.icloud-services:
           - CloudDocuments
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)dev.cairn
+  CairnShareExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extensions/ShareExtension
+      - path: Apps/Shared
+    dependencies:
+      - package: CairnCore
+        product: CairnMetadata
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tejaskale.cairn.ShareExtension
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Extensions/ShareExtension/Info.plist
+    entitlements:
+      path: Extensions/ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)dev.cairn
+        com.apple.security.network.client: false

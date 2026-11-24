@@ -9,6 +9,9 @@ struct CairnApp: App {
         Window("Cairn", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 760, minHeight: 500)
+                .onOpenURL { url in
+                    model.handleIncomingURL(url)
+                }
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
