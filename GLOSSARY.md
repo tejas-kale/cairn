@@ -30,6 +30,20 @@ _Avoid_: Study topic, learning goal, subject
 The form the user took an item in on one attempt, such as paper, ebook or audiobook. An audiobook is a book in audio format, not a separate kind of item.
 _Avoid_: Edition, medium
 
+## Pieces
+
+**Piece**:
+A short thing the user has finished, such as an article, a video or a podcast episode. It appears in the look-back, but it is not an item: it is never queued and has no attempts.
+_Avoid_: Clipping (for the concept), short-form, entry
+
+**Clipping**:
+A note in the user's Clippings folder that records a piece they have finished. Its creation date is the day the piece was finished.
+_Avoid_: Bookmark, saved article
+
+**Look-back**:
+The history of everything the user has finished: the completions of items and the pieces from Deepwell and Clippings.
+_Avoid_: Log, timeline, archive
+
 ## Progress and history
 
 **Attempt**:
