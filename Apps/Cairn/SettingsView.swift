@@ -147,7 +147,7 @@ struct SettingsView: View {
                             .disabled(!model.isUsingCustomClippingsBookmark)
 
                             Button("Choose…") {
-                                chooseClippingsFolder()
+                                FolderPickers.chooseClippingsFolder(model: model)
                             }
                         }
                     }
@@ -184,7 +184,7 @@ struct SettingsView: View {
                             .disabled(model.deepwellFolderURL == nil && !model.isUsingCustomDeepwellBookmark)
 
                             Button("Choose…") {
-                                chooseDeepwellFolder()
+                                FolderPickers.chooseDeepwellFolder(model: model)
                             }
                         }
                     }
@@ -329,43 +329,6 @@ struct SettingsView: View {
         }
         .onDisappear {
             commitSiteListsIfDirty()
-        }
-    }
-
-    private func chooseClippingsFolder() {
-        let panel = NSOpenPanel()
-        panel.title = "Choose Clippings Folder"
-        panel.prompt = "Choose"
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        panel.directoryURL = model.clippingsFolderURL
-
-        if panel.runModal() == .OK, let url = panel.url {
-            model.setClippingsFolder(url)
-        }
-    }
-
-    private func chooseDeepwellFolder() {
-        let panel = NSOpenPanel()
-        panel.title = "Choose Deepwell Library Folder"
-        panel.prompt = "Choose"
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        if let currentURL = model.deepwellFolderURL {
-            panel.directoryURL = currentURL
-        } else {
-            let defaultURL = BookmarkStore.makeDefaultDeepwellURL()
-            if FileManager.default.fileExists(atPath: defaultURL.path) {
-                panel.directoryURL = defaultURL
-            }
-        }
-
-        if panel.runModal() == .OK, let url = panel.url {
-            model.setDeepwellFolder(url)
         }
     }
 

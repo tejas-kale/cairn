@@ -76,6 +76,8 @@ final class AppModel {
     var lookBackPath: [UUID] = []
     var activeAddSheet: AddSheetMode?
     var activeReviewSheet: ReviewListSheet?
+    /// The first-run guide while it is showing (spec §12.4); nil once finished or dismissed.
+    private(set) var firstRunGuide: FirstRunGuide?
 
     private(set) var isImporting = false
     private(set) var importProgress: ImportProgress?
@@ -354,6 +356,9 @@ final class AppModel {
                 loadDeepwell()
                 drainShareInbox()
                 reconcileDeadlineReminders()
+                if firstRunGuide == nil, FirstRunGuide.shouldShow(for: snap.config) {
+                    firstRunGuide = FirstRunGuide()
+                }
                 if let pendingID = pendingOpenItemID {
                     pendingOpenItemID = nil
                     openItem(id: pendingID)
@@ -816,10 +821,53 @@ final class AppModel {
         }
     }
 
+    // MARK: - First Run
+
+    func completeFirstRunStep() {
+        updateFirstRunGuide { $0.complete() }
+    }
+
+    func skipFirstRunStep() {
+        updateFirstRunGuide { $0.skip() }
+    }
+
+    func dismissFirstRun() {
+        updateFirstRunGuide { $0.dismiss() }
+    }
+
+    private func updateFirstRunGuide(_ change: (inout FirstRunGuide) -> Void) {
+        guard var guide = firstRunGuide else { return }
+        change(&guide)
+        guard guide.isFinished else {
+            firstRunGuide = guide
+            return
+        }
+        firstRunGuide = nil
+        if let libraryStore {
+            var updatedConfig = snapshot.config
+            guide.record(in: &updatedConfig)
+            do {
+                try libraryStore.configStore.save(updatedConfig)
+                snapshot.config = updatedConfig
+            } catch {
+                errorMessage = "Could not save first-run progress: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Called once the first-run sheet has gone: shows the review list an import during the guide left waiting.
+    func firstRunDidClose() {
+        if !pendingReviewLists.isEmpty, activeReviewSheet == nil {
+            openPendingReviewList()
+        }
+    }
+
     // MARK: - Goodreads Import & Review List
 
-    func promptAndImportGoodreadsCSV() {
-        guard !isImporting else { return }
+    /// Asks for a Goodreads CSV and starts importing it; returns whether a file was chosen.
+    @discardableResult
+    func promptAndImportGoodreadsCSV() -> Bool {
+        guard !isImporting else { return false }
         let panel = NSOpenPanel()
         panel.title = "Import Goodreads Library CSV"
         panel.message = "Choose a Goodreads library export (.csv) file."
@@ -828,10 +876,11 @@ final class AppModel {
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
         Task {
             await importGoodreadsCSV(from: url)
         }
+        return true
     }
 
     func importGoodreadsCSV(from url: URL) async {
@@ -854,8 +903,10 @@ final class AppModel {
 
     // MARK: - IMDb Import
 
-    func promptAndImportIMDbCSVs() {
-        guard !isImporting else { return }
+    /// Asks for IMDb CSVs and starts importing them; returns whether anything was chosen.
+    @discardableResult
+    func promptAndImportIMDbCSVs() -> Bool {
+        guard !isImporting else { return false }
         let panel = NSOpenPanel()
         panel.title = "Import IMDb CSVs"
         panel.message = "Choose watchlist.csv, ratings.csv and checkins.csv (any you have), or the folder that holds them."
@@ -864,11 +915,12 @@ final class AppModel {
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
 
-        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return false }
         let urls = panel.urls
         Task {
             await importIMDbCSVs(from: urls)
         }
+        return true
     }
 
     func importIMDbCSVs(from urls: [URL]) async {
@@ -925,7 +977,8 @@ final class AppModel {
             reloadPendingReviewLists(root: libraryRoot)
             refresh()
 
-            if let reviewURL = report.reviewListURL {
+            // While the first-run guide is up, the review list waits until it closes.
+            if let reviewURL = report.reviewListURL, firstRunGuide == nil {
                 activeReviewSheet = ReviewListSheet(url: reviewURL)
             }
         case .failure(let error):
