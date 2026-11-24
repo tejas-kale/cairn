@@ -1,0 +1,99 @@
+name: Cairn
+options:
+  bundleIdPrefix: com.tejaskale
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    DEVELOPMENT_TEAM: NDMG62GXZA
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "3"
+    ENABLE_HARDENED_RUNTIME: YES
+packages:
+  CairnCore:
+    path: Packages/CairnCore
+targets:
+  Cairn:
+    type: application
+    platform: macOS
+    sources:
+      - Apps/Cairn
+      - Apps/Shared
+    dependencies:
+      - package: CairnCore
+        product: CairnModel
+      - package: CairnCore
+        product: CairnLibrary
+      - package: CairnCore
+        product: CairnQueue
+      - package: CairnCore
+        product: CairnNotifications
+      - package: CairnCore
+        product: CairnMetadata
+      - package: CairnCore
+        product: CairnPieces
+      - package: CairnCore
+        product: CairnLookback
+      - package: CairnCore
+        product: CairnImport
+      - target: CairnShareExtension
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tejaskale.cairn
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Apps/Cairn/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    preBuildScripts:
+      - name: Check TMDB API Key
+        basedOnDependencyAnalysis: false
+        script: |
+          KEY=$(printf '%s' "${TMDB_API_KEY:-}" | tr -d '[:space:]')
+          if [ -z "$KEY" ] || [ "$KEY" = "your-tmdb-api-key" ]; then
+            echo "error: TMDB_API_KEY is missing or placeholder. Copy Config/Local.xcconfig.example to Config/Local.xcconfig and set TMDB_API_KEY." >&2
+            exit 1
+          fi
+    entitlements:
+      path: Apps/Cairn/Cairn.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.bookmarks.app-scope: true
+        com.apple.security.network.client: true
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.tejaskale.cairn
+        com.apple.developer.ubiquity-container-identifiers:
+          - iCloud.com.tejaskale.cairn
+        com.apple.developer.icloud-services:
+          - CloudDocuments
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)dev.cairn
+  CairnShareExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extensions/ShareExtension
+      - path: Apps/Shared
+    dependencies:
+      - package: CairnCore
+        product: CairnMetadata
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tejaskale.cairn.ShareExtension
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Extensions/ShareExtension/Info.plist
+        PROVISIONING_PROFILE_REQUIRED: YES
+    entitlements:
+      path: Extensions/ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)dev.cairn
+        com.apple.security.network.client: false
