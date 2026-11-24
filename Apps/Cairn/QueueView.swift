@@ -4,7 +4,7 @@ import CairnLibrary
 import CairnModel
 
 struct QueueView: View {
-    let model: AppModel
+    @Bindable var model: AppModel
     @Environment(\.undoManager) private var undoManager
     @State private var selectedItemID: UUID?
 
@@ -21,56 +21,49 @@ struct QueueView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if model.isLocalFallback {
-                HStack(spacing: 8) {
-                    Image(systemName: "icloud.slash")
-                        .foregroundStyle(.secondary)
-                    Text("iCloud Drive is unavailable. Cairn is using a local library folder on this Mac.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(.quaternary.opacity(0.4))
-                Divider()
-            }
+        NavigationStack(path: $model.queuePath) {
+            VStack(spacing: 0) {
+                LibraryStatusBanners(model: model)
 
-            if let error = model.errorMessage {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text(error)
-                        .font(.callout)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(.orange.opacity(0.12))
-                Divider()
-            }
-
-            if model.phase == .opening {
-                ProgressView("Opening library…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.queuedItems.isEmpty {
-                ContentUnavailableView {
-                    Label("Queue is empty", systemImage: "list.bullet")
-                } description: {
-                    Text("Add a book, film, series, album, podcast, or course by hand to start your queue.")
-                } actions: {
-                    Button("Add by hand") {
-                        model.showingAddByHand = true
+                if model.phase == .opening {
+                    ProgressView("Opening library…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if model.queuedItems.isEmpty {
+                    ContentUnavailableView {
+                        Label("Queue is empty", systemImage: "list.bullet")
+                    } description: {
+                        Text("Add a book, film, series, album, podcast, or course by hand to start your queue.")
+                    } actions: {
+                        Button("Add by hand") {
+                            model.showingAddByHand = true
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
-                    .buttonStyle(.borderedProminent)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List(model.queuedItems, id: \.id, selection: $selectedItemID) { stored in
-                    QueueItemRow(stored: stored)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List(model.queuedItems, id: \.id, selection: $selectedItemID) { stored in
+                        NavigationLink(value: stored.id) {
+                            QueueItemRow(stored: stored)
+                        }
                         .tag(stored.id)
                         .contextMenu {
+                            Button("Open Details") {
+                                model.queuePath.append(stored.id)
+                            }
+                            if stored.item.type == .book {
+                                Menu("Start") {
+                                    ForEach(AttemptFormat.standardBookFormats, id: \.self) { format in
+                                        Button(format.displayName) {
+                                            model.startAttempt(for: stored, format: format)
+                                        }
+                                    }
+                                }
+                            } else {
+                                Button("Start") {
+                                    model.startAttempt(for: stored)
+                                }
+                            }
+                            Divider()
                             Button("Open in Editor") {
                                 NSWorkspace.shared.open(stored.url)
                             }
@@ -82,27 +75,32 @@ struct QueueView: View {
                                 delete(stored)
                             }
                         }
-                }
-                .listStyle(.inset)
-                .onDeleteCommand {
-                    if let selectedItem {
-                        delete(selectedItem)
+                    }
+                    .listStyle(.inset)
+                    .onDeleteCommand {
+                        if let selectedItem {
+                            delete(selectedItem)
+                        }
                     }
                 }
             }
-        }
-        .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Button(role: .destructive) {
-                    if let selectedItem {
-                        delete(selectedItem)
+            .navigationTitle("Queue")
+            .navigationDestination(for: UUID.self) { itemID in
+                ItemDetailView(model: model, itemID: itemID)
+            }
+            .toolbar {
+                ToolbarItem(placement: .automatic) {
+                    Button(role: .destructive) {
+                        if let selectedItem {
+                            delete(selectedItem)
+                        }
+                    } label: {
+                        Label("Delete", systemImage: "trash")
                     }
-                } label: {
-                    Label("Delete", systemImage: "trash")
+                    .keyboardShortcut(.delete, modifiers: .command)
+                    .disabled(selectedItem == nil)
+                    .help("Delete selected item")
                 }
-                .keyboardShortcut(.delete, modifiers: .command)
-                .disabled(selectedItem == nil)
-                .help("Delete selected item")
             }
         }
     }

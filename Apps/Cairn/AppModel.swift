@@ -40,6 +40,8 @@ final class AppModel {
     private(set) var snapshot = LibrarySnapshot(items: [], queueOrder: [], config: .default)
     private(set) var errorMessage: String?
     var selectedSection: SidebarSection = .queue
+    var queuePath: [UUID] = []
+    var nowPath: [UUID] = []
     var showingAddByHand = false
 
     private let folderStore = LibraryFolderStore()
@@ -65,6 +67,14 @@ final class AppModel {
 
     var ignoredIDCount: Int {
         snapshot.config.ignoredIDCount
+    }
+
+    var nowItems: [StoredItem] {
+        snapshot.nowItems
+    }
+
+    func item(for id: UUID) -> StoredItem? {
+        snapshot.items.first { $0.id == id }
     }
 
     init() {
@@ -225,6 +235,78 @@ final class AppModel {
             refresh()
         } catch {
             errorMessage = "Could not clear ignored IDs: \(error.localizedDescription)"
+        }
+    }
+
+    func startAttempt(
+        for stored: StoredItem,
+        format: AttemptFormat? = nil,
+        on date: CalendarDate = .today()
+    ) {
+        mutate(stored) { item in
+            try item.startAttempt(on: date, format: format)
+        }
+    }
+
+    func pauseAttempt(for stored: StoredItem) {
+        mutate(stored) { item in
+            try item.pause()
+        }
+    }
+
+    func resumeAttempt(for stored: StoredItem) {
+        mutate(stored) { item in
+            try item.resume()
+        }
+    }
+
+    func logProgress(_ progress: AttemptProgress, for stored: StoredItem) {
+        mutate(stored) { item in
+            try item.logProgress(progress)
+        }
+    }
+
+    func addSeasonFinish(season: Int, on date: CalendarDate = .today(), for stored: StoredItem) {
+        mutate(stored) { item in
+            try item.addSeasonFinish(season: season, on: .day(date))
+        }
+    }
+
+    func finishAttempt(for stored: StoredItem, on date: CalendarDate = .today()) {
+        mutate(stored) { item in
+            try item.finish(on: .day(date))
+        }
+    }
+
+    func dropAttempt(for stored: StoredItem, on date: CalendarDate = .today()) {
+        mutate(stored) { item in
+            try item.drop(on: .day(date))
+        }
+    }
+
+    func setBoundedRun(_ bounded: Bool, for stored: StoredItem) {
+        mutate(stored) { item in
+            item.boundedRun = bounded
+        }
+    }
+
+    private func mutate(_ stored: StoredItem, transform: (inout Item) throws -> Void) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        do {
+            let updated = try libraryStore.mutateItem(stored, transform: transform)
+            if let index = snapshot.items.firstIndex(where: { $0.id == updated.id }) {
+                snapshot.items[index] = updated
+            }
+            if updated.item.status != .queued {
+                snapshot.queueOrder.removeAll { $0 == updated.id }
+            }
+            errorMessage = nil
+            refresh()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

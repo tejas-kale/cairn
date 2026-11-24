@@ -37,4 +37,15 @@ public struct QueueStore: Sendable {
             return QueueCodec.encode(ids)
         }
     }
+
+    public func remove(_ id: UUID, fileManager fm: FileManager = .default) throws {
+        guard fm.fileExists(atPath: fileURL.path) else { return }
+        try CoordinatedFile.update(fileURL) { current in
+            var ids = try QueueCodec.decode(current)
+            let before = ids.count
+            ids.removeAll { $0 == id }
+            guard ids.count != before else { return current }
+            return QueueCodec.encode(ids)
+        }
+    }
 }

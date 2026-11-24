@@ -67,6 +67,18 @@ public struct LibrarySnapshot: Equatable, Sendable {
         ordered.append(contentsOf: remainder)
         return ordered
     }
+
+    /// All items currently in progress or paused (in-progress first, then paused, sorted by title).
+    public var nowItems: [StoredItem] {
+        items
+            .filter { $0.item.status == .inProgress || $0.item.status == .paused }
+            .sorted { lhs, rhs in
+                if lhs.item.status != rhs.item.status {
+                    return lhs.item.status == .inProgress
+                }
+                return lhs.item.title.localizedCaseInsensitiveCompare(rhs.item.title) == .orderedAscending
+            }
+    }
 }
 
 /// Manages Cairn's on-disk library folder (`Books/`, `Films/`, ..., `Imports/`, `Cairn.yaml`, `Queue.yaml`).
@@ -118,6 +130,23 @@ public struct LibraryStore: Sendable {
     /// Updates an existing item at its fixed `url` without ever renaming the file.
     public func updateItem(_ document: ItemDocument, at url: URL) throws {
         try CoordinatedFile.write(FrontmatterCodec.encode(document), to: url)
+    }
+
+    /// Applies an in-place item mutation, saves the document while preserving its Markdown body verbatim,
+    /// and removes the item from `Queue.yaml` if it is no longer queued.
+    @discardableResult
+    public func mutateItem(
+        _ stored: StoredItem,
+        fileManager fm: FileManager = .default,
+        transform: (inout Item) throws -> Void
+    ) throws -> StoredItem {
+        var doc = stored.document
+        try transform(&doc.item)
+        try updateItem(doc, at: stored.url)
+        if doc.item.status != .queued {
+            try queueStore.remove(doc.item.id, fileManager: fm)
+        }
+        return StoredItem(document: doc, url: stored.url, relativePath: stored.relativePath)
     }
 
     /// Loads `Cairn.yaml`, `Queue.yaml`, and every item `.md` file across all type subfolders.
