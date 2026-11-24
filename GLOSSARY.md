@@ -1,0 +1,62 @@
+# Cairn
+
+Cairn keeps track of the books, films and series, albums, podcasts and courses the user means to get through, and keeps a look-back history of what they finished.
+
+## Items
+
+**Item**:
+One work the user means to get through: a book, a film, a series, an album, a podcast or a course. Reading or watching it again adds an attempt to the same item and does not make a new one.
+_Avoid_: Entry, title, media, thing
+
+**Series**:
+A TV series, tracked as one item across all its seasons.
+_Avoid_: Show (for TV), season (as an item)
+
+**Podcast**:
+A whole podcast show, tracked as one item. Single episodes belong to Deepwell, not Cairn.
+_Avoid_: Episode (as an item), feed
+
+**Bounded run**:
+A series or podcast with a known end, such as a limited series or a season that has closed. Only a bounded run can be finished, so an ongoing show stays in progress until it is dropped.
+
+**Album**:
+A music album, tracked as one item. It is finished after one full listen through.
+
+**Course**:
+A specific online course, tracked as one item and worked through lesson by lesson. Learning that has no single resource behind it is not tracked as such: its books and courses are the items.
+_Avoid_: Study topic, learning goal, subject
+
+**Format**:
+The form the user took an item in on one attempt, such as paper, ebook or audiobook. An audiobook is a book in audio format, not a separate kind of item.
+_Avoid_: Edition, medium
+
+## Progress and history
+
+**Attempt**:
+One go at an item, from starting it to finishing or dropping it, with its start and end dates, format and progress. An item keeps every attempt.
+_Avoid_: Read-through, viewing, session
+
+**Progress**:
+How far the current attempt has got, in the item's own unit: pages or percent, listening time, season and episode, episodes, or lessons. Films and albums have none.
+
+**Completion**:
+A finished attempt, or the finishing of one season of a series, with a date and how precise that date is. An item can have several completions.
+_Avoid_: Read, watch, finish date
+
+**Date precision**:
+How exactly a date is known: day, month, year, or unknown.
+
+**Status**:
+Where an item stands: queued, in progress, paused, done or dropped. It follows from the item's attempts, except that a done or dropped item can be queued again.
+
+**Paused**:
+An attempt set aside on purpose with the intention of coming back. Progress is kept, and the item puts no pressure on the queue.
+_Avoid_: On hold
+
+**Dropped**:
+Given up. The attempt ends with the progress it reached, and the item can be queued again for a new attempt.
+_Avoid_: Abandoned, did not finish, DNF
+
+**Reason added**:
+A short note saying where an item came from, such as who recommended it.
+_Avoid_: Source (that means the link to its page online)
