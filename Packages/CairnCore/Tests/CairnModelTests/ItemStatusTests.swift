@@ -59,6 +59,14 @@ final class ItemStatusTests: XCTestCase {
         let dropped = Attempt(start: .unknown, end: .year(year: 2021), outcome: .dropped, origin: .cairn)
         let droppedRequeued = Item(type: .film, title: "Heat", added: fixedDate, queued: true, attempts: [dropped])
         XCTAssertEqual(droppedRequeued.status, .queued)
+
+        let open = Attempt(start: .day(year: 2026, month: 11, day: 20), paused: false, origin: .cairn)
+        let openQueued = Item(type: .book, title: "Dune", added: fixedDate, queued: true, attempts: [open])
+        XCTAssertEqual(openQueued.status, .queued)
+
+        let paused = Attempt(start: .day(year: 2026, month: 11, day: 20), paused: true, origin: .cairn)
+        let pausedQueued = Item(type: .book, title: "Dune", added: fixedDate, queued: true, attempts: [paused])
+        XCTAssertEqual(pausedQueued.status, .queued)
     }
 
     func testMultipleAttemptsUseLatestAttempt() {

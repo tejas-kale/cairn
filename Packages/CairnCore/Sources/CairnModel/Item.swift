@@ -33,6 +33,30 @@ public enum ItemType: String, Codable, CaseIterable, Hashable, Sendable {
     }
 
     public var pluralName: String { folderName }
+
+    /// Whether this item type tracks numeric/episode progress on attempts (spec §3).
+    public var supportsProgress: Bool {
+        switch self {
+        case .book, .series, .podcast, .course: true
+        case .film, .album: false
+        }
+    }
+
+    /// Whether this item type supports the `boundedRun` flag (spec §3).
+    public var supportsBoundedRun: Bool {
+        self == .series || self == .podcast
+    }
+
+    /// Whether `progress` uses a valid unit for this item type.
+    public func supports(progress: AttemptProgress) -> Bool {
+        switch (self, progress) {
+        case (.book, .page), (.book, .percent), (.book, .minutes): true
+        case (.series, .seasonEpisode): true
+        case (.podcast, .episodes): true
+        case (.course, .lessons): true
+        default: false
+        }
+    }
 }
 
 /// Derived status of an item (spec §3, never stored).
@@ -119,6 +143,10 @@ public enum FuzzyDate: Hashable, Codable, Sendable {
     case month(year: Int, month: Int)
     case year(year: Int)
     case unknown
+
+    public static func day(_ date: CalendarDate) -> FuzzyDate {
+        .day(year: date.year, month: date.month, day: date.day)
+    }
 
     public var precision: DatePrecision {
         switch self {
@@ -299,6 +327,55 @@ public struct ItemLength: Hashable, Codable, Sendable {
     }
 }
 
+/// Errors thrown by attempt lifecycle mutations on `Item`.
+public enum AttemptError: Error, Equatable, LocalizedError, Sendable {
+    case attemptAlreadyOpen
+    case noOpenAttempt
+    case cannotFinishUnboundedRun
+    case unsupportedProgressUnit(ItemType)
+    case seasonFinishOnlyForSeries
+    case invalidSeasonNumber
+
+    public var errorDescription: String? {
+        switch self {
+        case .attemptAlreadyOpen:
+            "This item already has an open attempt."
+        case .noOpenAttempt:
+            "This item does not have an open attempt."
+        case .cannotFinishUnboundedRun:
+            "Ongoing series and podcasts cannot be finished unless marked as a bounded run; drop the attempt instead."
+        case .unsupportedProgressUnit(let type):
+            "\(type.displayName) items do not support that progress unit."
+        case .seasonFinishOnlyForSeries:
+            "Season finishes can only be recorded for series."
+        case .invalidSeasonNumber:
+            "Season number must be at least 1."
+        }
+    }
+}
+
+/// A finished attempt or finished series season used by the look-back (spec §3, GLOSSARY.md: Completion).
+public struct Completion: Hashable, Codable, Sendable {
+    public var date: FuzzyDate
+    public var season: Int?
+    public var format: AttemptFormat?
+    public var origin: Origin
+
+    public var precision: DatePrecision { date.precision }
+
+    public init(
+        date: FuzzyDate,
+        season: Int? = nil,
+        format: AttemptFormat? = nil,
+        origin: Origin = .cairn
+    ) {
+        self.date = date
+        self.season = season
+        self.format = format
+        self.origin = origin
+    }
+}
+
 /// One work the user means to get through (GLOSSARY.md: Item).
 public struct Item: Hashable, Sendable {
     public var id: UUID
@@ -373,6 +450,144 @@ public struct Item: Hashable, Sendable {
         case .dropped:
             return .dropped
         }
+    }
+
+    /// Finished attempts plus each recorded series season finish (spec §3, GLOSSARY.md: Completion).
+    public var completions: [Completion] {
+        var result: [Completion] = []
+        for attempt in attempts {
+            for seasonFinish in attempt.seasons {
+                result.append(Completion(
+                    date: seasonFinish.end,
+                    season: seasonFinish.season,
+                    format: attempt.format,
+                    origin: attempt.origin
+                ))
+            }
+            if attempt.outcome == .finished {
+                result.append(Completion(
+                    date: attempt.end ?? .unknown,
+                    season: nil,
+                    format: attempt.format,
+                    origin: attempt.origin
+                ))
+            }
+        }
+        return result
+    }
+
+    /// Index of the latest attempt if it is open (has no `outcome`), otherwise `nil`.
+    public var openAttemptIndex: Int? {
+        guard let idx = attempts.indices.last, attempts[idx].outcome == nil else {
+            return nil
+        }
+        return idx
+    }
+
+    /// The current open attempt, if any.
+    public var openAttempt: Attempt? {
+        openAttemptIndex.map { attempts[$0] }
+    }
+
+    /// Whether a new attempt can be started (no open attempt currently exists).
+    public var canStartNewAttempt: Bool {
+        openAttemptIndex == nil
+    }
+
+    /// Whether this item can be marked finished (ongoing series/podcasts require `boundedRun == true`, spec §3).
+    public var canFinish: Bool {
+        if type.supportsBoundedRun {
+            return boundedRun == true
+        }
+        return true
+    }
+
+    /// Starts a new open attempt dated `date`, clearing `queued` (spec §3).
+    public mutating func startAttempt(
+        on date: CalendarDate = .today(),
+        format: AttemptFormat? = nil,
+        origin: Origin = .cairn
+    ) throws {
+        guard openAttemptIndex == nil else {
+            throw AttemptError.attemptAlreadyOpen
+        }
+        queued = false
+        let resolvedFormat = type == .book ? format : nil
+        attempts.append(Attempt(
+            start: .day(date),
+            format: resolvedFormat,
+            origin: origin
+        ))
+    }
+
+    /// Pauses the current open attempt (GLOSSARY.md: Paused).
+    public mutating func pause() throws {
+        guard let idx = openAttemptIndex else {
+            throw AttemptError.noOpenAttempt
+        }
+        attempts[idx].paused = true
+    }
+
+    /// Resumes the current open attempt.
+    public mutating func resume() throws {
+        guard let idx = openAttemptIndex else {
+            throw AttemptError.noOpenAttempt
+        }
+        attempts[idx].paused = false
+    }
+
+    /// Records progress on the current open attempt, validating the unit for this item type (spec §3).
+    public mutating func logProgress(_ progress: AttemptProgress) throws {
+        guard let idx = openAttemptIndex else {
+            throw AttemptError.noOpenAttempt
+        }
+        guard type.supports(progress: progress) else {
+            throw AttemptError.unsupportedProgressUnit(type)
+        }
+        attempts[idx].progress = progress
+    }
+
+    /// Records a finished season on the current open series attempt (spec §3).
+    public mutating func addSeasonFinish(season: Int, on date: FuzzyDate) throws {
+        guard type == .series else {
+            throw AttemptError.seasonFinishOnlyForSeries
+        }
+        guard season >= 1 else {
+            throw AttemptError.invalidSeasonNumber
+        }
+        guard let idx = openAttemptIndex else {
+            throw AttemptError.noOpenAttempt
+        }
+        let finish = SeasonFinish(season: season, end: date)
+        if let existing = attempts[idx].seasons.firstIndex(where: { $0.season == season }) {
+            attempts[idx].seasons[existing] = finish
+        } else {
+            attempts[idx].seasons.append(finish)
+            attempts[idx].seasons.sort { $0.season < $1.season }
+        }
+    }
+
+    /// Finishes the current open attempt; rejects ongoing series and podcasts (`boundedRun != true`).
+    public mutating func finish(on date: FuzzyDate) throws {
+        guard let idx = openAttemptIndex else {
+            throw AttemptError.noOpenAttempt
+        }
+        guard canFinish else {
+            throw AttemptError.cannotFinishUnboundedRun
+        }
+        attempts[idx].outcome = .finished
+        attempts[idx].end = date
+        attempts[idx].paused = false
+    }
+
+    /// Drops the current open attempt, keeping the progress it reached (spec §3).
+    public mutating func drop(on date: FuzzyDate) throws {
+        guard let idx = openAttemptIndex else {
+            throw AttemptError.noOpenAttempt
+        }
+        attempts[idx].outcome = .dropped
+        attempts[idx].end = date
+        attempts[idx].paused = false
     }
 }
 

@@ -45,14 +45,8 @@ struct RootView: View {
         switch model.selectedSection {
         case .queue:
             QueueView(model: model)
-                .navigationTitle("Queue")
         case .now:
-            ContentUnavailableView(
-                "Now",
-                systemImage: "play.circle",
-                description: Text("Items in progress or paused will appear here.")
-            )
-            .navigationTitle("Now")
+            NowView(model: model)
         case .lookBack:
             ContentUnavailableView(
                 "Look-back",

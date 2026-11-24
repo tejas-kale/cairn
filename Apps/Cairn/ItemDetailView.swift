@@ -1,0 +1,546 @@
+import AppKit
+import SwiftUI
+import CairnLibrary
+import CairnModel
+
+struct ItemDetailView: View {
+    let model: AppModel
+    let itemID: UUID
+
+    @State private var selectedBookFormat: AttemptFormat = .paper
+    @State private var showingProgressPopover = false
+    @State private var showingSeasonPopover = false
+    @State private var showingFinishPopover = false
+    @State private var showingDropPopover = false
+
+    private var stored: StoredItem? {
+        model.item(for: itemID)
+    }
+
+    var body: some View {
+        Group {
+            if let stored {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        LibraryStatusBanners(model: model)
+                        headerSection(stored: stored)
+                        Divider()
+                        actionsSection(stored: stored)
+                        Divider()
+                        metadataSection(stored: stored)
+                        Divider()
+                        attemptsSection(item: stored.item)
+                        Divider()
+                        notesSection(stored: stored)
+                    }
+                    .padding(24)
+                    .frame(maxWidth: 820, alignment: .leading)
+                }
+                .navigationTitle(stored.item.title)
+            } else {
+                ContentUnavailableView(
+                    "Item not found",
+                    systemImage: "doc.questionmark",
+                    description: Text("This item is no longer in the library.")
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func headerSection(stored: StoredItem) -> some View {
+        let item = stored.item
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(item.title)
+                    .font(.largeTitle.weight(.semibold))
+                    .textSelection(.enabled)
+
+                Spacer()
+
+                Text(item.type.displayName)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.quaternary, in: Capsule())
+
+                StatusBadge(status: item.status)
+            }
+
+            HStack(spacing: 10) {
+                if let creator = item.creator, !creator.isEmpty {
+                    Text(creator)
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+                if let year = item.year {
+                    Text(String(year))
+                        .font(.title3)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            HStack(spacing: 16) {
+                if let rating = item.rating {
+                    RatingRow(rating: rating)
+                }
+                if let deadline = item.deadline {
+                    Label {
+                        Text(deadlineText(deadline))
+                    } icon: {
+                        Image(systemName: "calendar.badge.clock")
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func actionsSection(stored: StoredItem) -> some View {
+        let item = stored.item
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Progress & Attempts")
+                .font(.headline)
+
+            if item.canStartNewAttempt {
+                HStack(spacing: 12) {
+                    if item.type == .book {
+                        Picker("Format", selection: $selectedBookFormat) {
+                            ForEach(AttemptFormat.standardBookFormats, id: \.self) { format in
+                                Text(format.displayName).tag(format)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 280)
+                    }
+
+                    Button {
+                        model.startAttempt(
+                            for: stored,
+                            format: item.type == .book ? selectedBookFormat : nil
+                        )
+                    } label: {
+                        Label("Start", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+
+            if let openAttempt = item.openAttempt {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        Label("Started \(openAttempt.start.displayWithPrecision)", systemImage: "clock")
+                            .foregroundStyle(.secondary)
+
+                        if let format = openAttempt.format {
+                            Text(format.displayName)
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(.quaternary, in: Capsule())
+                        }
+
+                        if let progress = openAttempt.progress {
+                            Text(progress.displayString)
+                                .font(.callout.weight(.medium))
+                        } else if item.type.supportsProgress {
+                            Text("No progress logged")
+                                .font(.callout)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        if openAttempt.paused {
+                            Button {
+                                model.resumeAttempt(for: stored)
+                            } label: {
+                                Label("Resume", systemImage: "play.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                        } else {
+                            Button {
+                                model.pauseAttempt(for: stored)
+                            } label: {
+                                Label("Pause", systemImage: "pause.fill")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+
+                        if item.type.supportsProgress {
+                            Button {
+                                showingProgressPopover = true
+                            } label: {
+                                Label("Log Progress", systemImage: "chart.line.uptrend.xyaxis")
+                            }
+                            .buttonStyle(.bordered)
+                            .popover(isPresented: $showingProgressPopover) {
+                                ProgressEditorPopover(item: item, openAttempt: openAttempt) { progress in
+                                    model.logProgress(progress, for: stored)
+                                }
+                            }
+                        }
+
+                        if item.type == .series {
+                            Button {
+                                showingSeasonPopover = true
+                            } label: {
+                                Label("Finish Season", systemImage: "checkmark.rectangle")
+                            }
+                            .buttonStyle(.bordered)
+                            .popover(isPresented: $showingSeasonPopover) {
+                                SeasonFinishPopover(openAttempt: openAttempt) { season, date in
+                                    model.addSeasonFinish(season: season, on: date, for: stored)
+                                }
+                            }
+                        }
+
+                        Button {
+                            showingFinishPopover = true
+                        } label: {
+                            Label("Finish", systemImage: "checkmark.circle")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                        .disabled(!item.canFinish)
+                        .popover(isPresented: $showingFinishPopover) {
+                            DateConfirmPopover(
+                                title: "Finish \(item.type.displayName.lowercased())",
+                                message: nil,
+                                confirmTitle: "Finish",
+                                isDestructive: false
+                            ) { date in
+                                model.finishAttempt(for: stored, on: date)
+                            }
+                        }
+
+                        Button {
+                            showingDropPopover = true
+                        } label: {
+                            Label("Drop", systemImage: "xmark.circle")
+                        }
+                        .buttonStyle(.bordered)
+                        .popover(isPresented: $showingDropPopover) {
+                            DateConfirmPopover(
+                                title: "Drop \(item.type.displayName.lowercased())",
+                                message: "Any progress reached will be kept on the attempt.",
+                                confirmTitle: "Drop",
+                                isDestructive: true
+                            ) { date in
+                                model.dropAttempt(for: stored, on: date)
+                            }
+                        }
+                    }
+
+                    if !item.canFinish {
+                        Label(
+                            "Ongoing \(item.type == .series ? "series" : "podcasts") cannot be finished — only dropped. Enable Bounded run below if this work has a known end.",
+                            systemImage: "info.circle"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    } else if !item.type.supportsProgress {
+                        Text("\(item.type.displayName)s do not track numeric progress.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(12)
+                .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func metadataSection(stored: StoredItem) -> some View {
+        let item = stored.item
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Metadata")
+                .font(.headline)
+
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
+                metadataRow("Type", item.type.displayName)
+                if let creator = item.creator, !creator.isEmpty {
+                    metadataRow("Creator", creator)
+                }
+                if let year = item.year {
+                    metadataRow("Year", String(year))
+                }
+                if let length = item.length {
+                    metadataRow("Length", length.displayString)
+                }
+                metadataRow("Added", item.added.isoString)
+                if let refreshed = item.refreshed {
+                    metadataRow("Refreshed", refreshed.isoString)
+                }
+                if let reason = item.reasonAdded, !reason.isEmpty {
+                    metadataRow("Reason added", reason)
+                }
+                if !item.tags.isEmpty {
+                    GridRow {
+                        Text("Tags")
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            ForEach(item.tags, id: \.self) { tag in
+                                Text(tag)
+                                    .font(.caption)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                        }
+                    }
+                }
+                if let link = item.link {
+                    GridRow {
+                        Text("Link")
+                            .foregroundStyle(.secondary)
+                        Link(link.absoluteString, destination: link)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                if !item.ids.isEmpty {
+                    GridRow {
+                        Text("External IDs")
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(item.ids.keys.sorted(), id: \.self) { key in
+                                Text("\(key): \(item.ids[key] ?? "")")
+                                    .font(.callout.monospaced())
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+                if item.type.supportsBoundedRun {
+                    GridRow {
+                        Text("Bounded run")
+                            .foregroundStyle(.secondary)
+                        Toggle(
+                            "Has a known end (can be finished)",
+                            isOn: Binding(
+                                get: { item.boundedRun == true },
+                                set: { model.setBoundedRun($0, for: stored) }
+                            )
+                        )
+                        .toggleStyle(.checkbox)
+                    }
+                }
+            }
+            .font(.callout)
+        }
+    }
+
+    @ViewBuilder
+    private func metadataRow(_ label: String, _ value: String) -> some View {
+        GridRow {
+            Text(label)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder
+    private func attemptsSection(item: Item) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Attempts")
+                    .font(.headline)
+                if !item.attempts.isEmpty {
+                    Text("(\(item.attempts.count))")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if item.attempts.isEmpty {
+                Text("No attempts yet.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(item.attempts.enumerated().reversed()), id: \.offset) { index, attempt in
+                        AttemptHistoryRow(attemptNumber: index + 1, attempt: attempt)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func notesSection(stored: StoredItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Notes")
+                    .font(.headline)
+
+                Spacer()
+
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([stored.url])
+                } label: {
+                    Label("Reveal in Finder", systemImage: "folder")
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    NSWorkspace.shared.open(stored.url)
+                } label: {
+                    Label("Open in editor", systemImage: "square.and.pencil")
+                }
+                .buttonStyle(.bordered)
+            }
+
+            let trimmed = stored.document.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                Text("No notes yet. Click \"Open in editor\" to add Markdown notes.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                MarkdownNotesView(markdown: stored.document.body)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.2), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    private func deadlineText(_ deadline: Deadline) -> String {
+        if let note = deadline.note, !note.isEmpty {
+            return "Deadline: \(deadline.date.isoString) (\(note))"
+        }
+        return "Deadline: \(deadline.date.isoString)"
+    }
+}
+
+private struct RatingRow: View {
+    let rating: Rating
+
+    var body: some View {
+        let stars = rating.fiveStarValue
+        HStack(spacing: 4) {
+            ForEach(1...5, id: \.self) { index in
+                Image(systemName: index <= stars ? "star.fill" : "star")
+                    .foregroundStyle(index <= stars ? .yellow : .secondary)
+                    .font(.caption)
+            }
+            if rating.scale != 5 {
+                Text("\(rating.value)/\(rating.scale) on \(rating.origin.displayName)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct AttemptHistoryRow: View {
+    let attemptNumber: Int
+    let attempt: Attempt
+
+    private var stateLabel: String {
+        switch attempt.outcome {
+        case .finished: "Finished"
+        case .dropped: "Dropped"
+        case .none: attempt.paused ? "Paused" : "In progress"
+        }
+    }
+
+    private var stateColor: Color {
+        switch attempt.outcome {
+        case .finished: .green
+        case .dropped: .red
+        case .none: attempt.paused ? .orange : .blue
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Attempt #\(attemptNumber)")
+                    .font(.subheadline.weight(.semibold))
+
+                Text(stateLabel)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(stateColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(stateColor.opacity(0.14), in: Capsule())
+
+                if let format = attempt.format {
+                    Text(format.displayName)
+                        .font(.caption)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: Capsule())
+                }
+
+                if let progress = attempt.progress {
+                    Text(progress.displayString)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Text("Origin: \(attempt.origin.displayName)")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+
+            HStack(spacing: 16) {
+                Text("Start: \(attempt.start.displayWithPrecision)")
+                if let end = attempt.end {
+                    Text("End: \(end.displayWithPrecision)")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            if !attempt.seasons.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(attempt.seasons, id: \.season) { seasonFinish in
+                        Text("Season \(seasonFinish.season) finished · \(seasonFinish.end.displayWithPrecision)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+private struct MarkdownNotesView: View {
+    let markdown: String
+
+    private var paragraphs: [String] {
+        markdown
+            .trimmingCharacters(in: .newlines)
+            .components(separatedBy: "\n\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, block in
+                if let attributed = try? AttributedString(
+                    markdown: block,
+                    options: AttributedString.MarkdownParsingOptions(
+                        interpretedSyntax: .inlineOnlyPreservingWhitespace
+                    )
+                ) {
+                    Text(attributed)
+                        .textSelection(.enabled)
+                } else {
+                    Text(block)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+    }
+}

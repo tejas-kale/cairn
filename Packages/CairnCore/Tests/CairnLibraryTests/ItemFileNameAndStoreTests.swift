@@ -101,4 +101,42 @@ final class ItemFileNameAndStoreTests: XCTestCase {
         XCTAssertEqual(reloadedBook.item.title, "Dune: Revised Title")
         XCTAssertEqual(reloadedBook.document.body, "Must read.")
     }
+
+    func testSnapshotNowItemsFiltersInProgressAndPausedWithInProgressFirst() {
+        let added = CalendarDate(year: 2026, month: 11, day: 24)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dummy.md")
+        func stored(_ item: Item) -> StoredItem {
+            StoredItem(document: ItemDocument(item: item, body: ""), url: url, relativePath: "Books/x.md")
+        }
+
+        let queued = stored(Item(type: .book, title: "Queued", added: added))
+        let paused = stored(Item(type: .book, title: "Paused", added: added, attempts: [Attempt(start: .day(added), paused: true)]))
+        let active = stored(Item(type: .film, title: "Active", added: added, attempts: [Attempt(start: .day(added))]))
+        let done = stored(Item(type: .film, title: "Done", added: added, attempts: [Attempt(start: .day(added), end: .day(added), outcome: .finished)]))
+        let dropped = stored(Item(type: .series, title: "Dropped", added: added, attempts: [Attempt(start: .day(added), end: .day(added), outcome: .dropped)]))
+
+        let snapshot = LibrarySnapshot(items: [queued, paused, active, done, dropped], queueOrder: [queued.id], config: .default)
+        XCTAssertEqual(snapshot.nowItems.map(\.item.title), ["Active", "Paused"])
+    }
+
+    func testMutateItemPreservesBodyAndRemovesFromQueueWhenStarted() throws {
+        let root = try makeTempDir()
+        let store = LibraryStore(root: root)
+        try store.initializeIfNeeded()
+
+        let book = Item(type: .book, title: "Dune", creator: "Frank Herbert", year: 1965, added: CalendarDate(year: 2026, month: 11, day: 24))
+        let stored = try store.addItem(ItemDocument(item: book, body: "\nKeep this body untouched.\n"))
+
+        let updated = try store.mutateItem(stored) { item in
+            try item.startAttempt(on: CalendarDate(year: 2026, month: 11, day: 24), format: .paper)
+        }
+
+        XCTAssertEqual(updated.item.status, .inProgress)
+        XCTAssertEqual(updated.document.body, "\nKeep this body untouched.\n")
+
+        let snapshot = try store.loadAll()
+        XCTAssertEqual(snapshot.queuedItems, [])
+        XCTAssertEqual(snapshot.nowItems.map(\.id), [book.id])
+        XCTAssertEqual(snapshot.queueOrder, [])
+    }
 }
