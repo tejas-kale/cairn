@@ -25,5 +25,9 @@ struct CairnApp: App {
                 .keyboardShortcut("r", modifiers: .command)
             }
         }
+
+        Settings {
+            SettingsView(model: model)
+        }
     }
 }

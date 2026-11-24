@@ -89,13 +89,30 @@ public enum CoordinatedFile {
         if let inner { throw inner }
     }
 
-    public static func trash(_ url: URL, fileManager fm: FileManager = .default) throws {
+    public static func move(_ source: URL, to destination: URL, fileManager fm: FileManager = .default) throws {
         var inner: Error?
         try coordinate { err in
-            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forDeleting, error: &err) { u in
-                do { try fm.trashItem(at: u, resultingItemURL: nil) } catch { inner = error }
+            NSFileCoordinator(filePresenter: nil).coordinate(
+                writingItemAt: source, options: .forMoving,
+                writingItemAt: destination, options: .forReplacing,
+                error: &err
+            ) { src, dst in
+                do { try fm.moveItem(at: src, to: dst) } catch { inner = error }
             }
         }
         if let inner { throw inner }
+    }
+
+    @discardableResult
+    public static func trash(_ url: URL, fileManager fm: FileManager = .default) throws -> URL? {
+        var inner: Error?
+        var trashedURL: NSURL?
+        try coordinate { err in
+            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forDeleting, error: &err) { u in
+                do { try fm.trashItem(at: u, resultingItemURL: &trashedURL) } catch { inner = error }
+            }
+        }
+        if let inner { throw inner }
+        return trashedURL as URL?
     }
 }

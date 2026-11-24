@@ -63,6 +63,10 @@ final class AppModel {
         snapshot.queuedItems
     }
 
+    var ignoredIDCount: Int {
+        snapshot.config.ignoredIDCount
+    }
+
     init() {
         identityObserver = NotificationCenter.default.addObserver(
             forName: .NSUbiquityIdentityDidChange,
@@ -152,6 +156,75 @@ final class AppModel {
             refresh()
         } catch {
             errorMessage = "Could not add item: \(error.localizedDescription)"
+        }
+    }
+
+    func deleteItem(_ stored: StoredItem, undoManager: UndoManager?) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        do {
+            let record = try ItemDeleter(libraryStore: libraryStore).delete(stored)
+            snapshot.items.removeAll { $0.id == stored.id }
+            snapshot.queueOrder.removeAll { $0 == stored.id }
+            snapshot.config.addIgnoredIDs(stored.item.ids)
+            errorMessage = nil
+
+            undoManager?.registerUndo(withTarget: self) { target in
+                MainActor.assumeIsolated {
+                    target.restoreDeletedItem(record, undoManager: undoManager)
+                }
+            }
+            undoManager?.setActionName("Delete \(stored.item.title)")
+            refresh()
+        } catch {
+            errorMessage = "Could not delete item: \(error.localizedDescription)"
+        }
+    }
+
+    private func restoreDeletedItem(_ record: DeletedItemUndoRecord, undoManager: UndoManager?) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        do {
+            let restored = try ItemDeleter(libraryStore: libraryStore).restore(record)
+            if !snapshot.items.contains(where: { $0.id == restored.id }) {
+                snapshot.items.append(restored)
+            }
+            if let originalIndex = record.originalQueueIndex {
+                snapshot.queueOrder.removeAll { $0 == restored.id }
+                let clamped = min(max(0, originalIndex), snapshot.queueOrder.count)
+                snapshot.queueOrder.insert(restored.id, at: clamped)
+            }
+            snapshot.config.removeIgnoredIDs(record.addedIgnoredIDs)
+            errorMessage = nil
+
+            undoManager?.registerUndo(withTarget: self) { target in
+                MainActor.assumeIsolated {
+                    target.deleteItem(restored, undoManager: undoManager)
+                }
+            }
+            undoManager?.setActionName("Delete \(record.document.item.title)")
+            refresh()
+        } catch {
+            errorMessage = "Could not restore item: \(error.localizedDescription)"
+        }
+    }
+
+    func clearIgnoredIDs() {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        do {
+            try ItemDeleter(libraryStore: libraryStore).clearIgnoredIDs()
+            snapshot.config.ignoredIDs = [:]
+            errorMessage = nil
+            refresh()
+        } catch {
+            errorMessage = "Could not clear ignored IDs: \(error.localizedDescription)"
         }
     }
 

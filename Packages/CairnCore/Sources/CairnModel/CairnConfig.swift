@@ -76,6 +76,41 @@ public struct CairnConfig: Hashable, Sendable {
     }
 
     public static let `default` = CairnConfig()
+
+    /// Total count of ignored external IDs across all providers.
+    public var ignoredIDCount: Int {
+        ignoredIDs.values.reduce(0) { $0 + $1.count }
+    }
+
+    /// Adds non-empty `(provider, id)` pairs without duplicating existing values, returning only newly added entries.
+    @discardableResult
+    public mutating func addIgnoredIDs(_ ids: [String: String]) -> [String: [String]] {
+        var added: [String: [String]] = [:]
+        for key in ids.keys.sorted() {
+            guard !key.isEmpty, let value = ids[key], !value.isEmpty else { continue }
+            var list = ignoredIDs[key] ?? []
+            if !list.contains(value) {
+                list.append(value)
+                ignoredIDs[key] = list
+                added[key, default: []].append(value)
+            }
+        }
+        return added
+    }
+
+    /// Removes only the specified `(provider, ids)` entries, pruning any provider keys that become empty.
+    public mutating func removeIgnoredIDs(_ ids: [String: [String]]) {
+        for (key, valuesToRemove) in ids {
+            let removeSet = Set(valuesToRemove)
+            guard var list = ignoredIDs[key] else { continue }
+            list.removeAll { removeSet.contains($0) }
+            if list.isEmpty {
+                ignoredIDs.removeValue(forKey: key)
+            } else {
+                ignoredIDs[key] = list
+            }
+        }
+    }
 }
 
 /// Encodes and decodes `Cairn.yaml` while preserving unknown top-level settings.
