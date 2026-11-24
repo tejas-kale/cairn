@@ -304,6 +304,55 @@ public struct LookbackYearData: Hashable, Sendable {
     }
 }
 
+/// Filtered undated completions and pieces when viewing Undated finishes (spec §9).
+public struct LookbackUndatedData: Hashable, Sendable {
+    public var completions: [LookbackCompletion]
+    public var pieces: [Piece]
+
+    public var totalCount: Int {
+        completions.count + pieces.count
+    }
+
+    public init(completions: [LookbackCompletion] = [], pieces: [Piece] = []) {
+        self.completions = completions
+        self.pieces = pieces
+    }
+}
+
+/// Result of building look-back data for a `LookbackFilter` (`year` or `undated`, spec §9).
+public enum LookbackFilteredData: Hashable, Sendable {
+    case year(LookbackYearData)
+    case undated(LookbackUndatedData)
+
+    public var yearData: LookbackYearData? {
+        if case .year(let data) = self { return data }
+        return nil
+    }
+
+    public var undatedData: LookbackUndatedData? {
+        if case .undated(let data) = self { return data }
+        return nil
+    }
+
+    public var undatedCompletions: [LookbackCompletion] {
+        switch self {
+        case .year(let data): data.undatedCompletions
+        case .undated(let data): data.completions
+        }
+    }
+
+    public var undatedPieces: [Piece] {
+        switch self {
+        case .year(let data): data.undatedPieces
+        case .undated(let data): data.pieces
+        }
+    }
+
+    public var totalUndatedCount: Int {
+        undatedCompletions.count + undatedPieces.count
+    }
+}
+
 /// Pure view-model builder for the look-back calendars and completion/piece summaries (spec §9).
 public enum LookbackBuilder {
     public static var defaultCalendar: Calendar {
@@ -352,14 +401,36 @@ public enum LookbackBuilder {
         return years.sorted(by: >)
     }
 
+    public static func buildFiltered(
+        from items: [Item],
+        pieces: [Piece] = [],
+        filter: LookbackFilter = LookbackFilter(),
+        today: CalendarDate = .today(),
+        calendar: Calendar = defaultCalendar
+    ) -> LookbackFilteredData {
+        switch filter.yearChoice {
+        case .year(let year):
+            return .year(buildYear(year, from: items, pieces: pieces, filter: filter, today: today, calendar: calendar))
+        case .undated:
+            let undatedCompletions = extractCompletions(from: items)
+                .filter { $0.placedDate == nil && filter.matches($0) }
+                .sorted(by: completionSortOrder)
+            let undatedPieces = pieces
+                .filter { $0.finishedAt == nil && filter.matches($0) }
+                .sorted(by: pieceSortOrder)
+            return .undated(LookbackUndatedData(completions: undatedCompletions, pieces: undatedPieces))
+        }
+    }
+
     public static func buildYear(
         _ year: Int,
         from items: [Item],
         pieces: [Piece] = [],
+        filter: LookbackFilter = LookbackFilter(),
         today: CalendarDate = .today(),
         calendar: Calendar = defaultCalendar
     ) -> LookbackYearData {
-        let allCompletions = extractCompletions(from: items)
+        let allCompletions = extractCompletions(from: items).filter { filter.matches($0) }
         var completionsByDate: [CalendarDate: [LookbackCompletion]] = [:]
         var undatedCompletions: [LookbackCompletion] = []
 
@@ -374,9 +445,10 @@ public enum LookbackBuilder {
         }
         undatedCompletions.sort(by: completionSortOrder)
 
+        let filteredPieces = pieces.filter { filter.matches($0) }
         var piecesByDate: [CalendarDate: [Piece]] = [:]
         var undatedPieces: [Piece] = []
-        for piece in pieces {
+        for piece in filteredPieces {
             guard let finished = piece.finishedAt else {
                 undatedPieces.append(piece)
                 continue

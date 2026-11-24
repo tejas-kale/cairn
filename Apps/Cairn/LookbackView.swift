@@ -8,8 +8,9 @@ import CairnPieces
 struct LookbackView: View {
     @Bindable var model: AppModel
 
-    @State private var selectedYear: Int = CalendarDate.today().year
+    @State private var filter: LookbackFilter = LookbackFilter()
     @State private var selection: LookbackSelection = .day(.today())
+    @State private var showingFilterPopover = false
 
     private var today: CalendarDate { .today() }
 
@@ -21,21 +22,25 @@ struct LookbackView: View {
         LookbackBuilder.availableYears(from: items, pieces: model.pieces, today: today)
     }
 
-    private var yearData: LookbackYearData {
-        LookbackBuilder.buildYear(selectedYear, from: items, pieces: model.pieces, today: today)
+    private var yearChoices: [LookbackYearChoice] {
+        availableYears.map { .year($0) } + [.undated]
     }
 
-    private var selectedYearIndex: Int? {
-        availableYears.firstIndex(of: selectedYear)
+    private var filteredData: LookbackFilteredData {
+        LookbackBuilder.buildFiltered(from: items, pieces: model.pieces, filter: filter, today: today)
+    }
+
+    private var selectedChoiceIndex: Int? {
+        yearChoices.firstIndex(of: filter.yearChoice)
     }
 
     private var canStepEarlier: Bool {
-        guard let idx = selectedYearIndex else { return false }
-        return idx + 1 < availableYears.count
+        guard let idx = selectedChoiceIndex else { return false }
+        return idx + 1 < yearChoices.count
     }
 
     private var canStepLater: Bool {
-        guard let idx = selectedYearIndex else { return false }
+        guard let idx = selectedChoiceIndex else { return false }
         return idx > 0
     }
 
@@ -50,19 +55,29 @@ struct LookbackView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
-                            Text("Shade: pieces finished that day. Green dot: an item finished. Click a day or a month's name.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            switch filteredData {
+                            case .year(let yearData):
+                                Text("Shade: pieces finished that day. Green dot: an item finished. Click a day or a month's name.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
 
-                            monthsGrid
+                                monthsGrid(for: yearData)
 
-                            if yearData.totalUndatedCount > 0 {
-                                undatedNoteBanner(count: yearData.totalUndatedCount)
+                                if yearData.totalUndatedCount > 0 {
+                                    undatedNoteBanner(count: yearData.totalUndatedCount)
+                                }
+
+                                Divider()
+
+                                detailSection(for: yearData)
+
+                            case .undated(let undatedData):
+                                undatedFinishesSection(
+                                    completions: undatedData.completions,
+                                    pieces: undatedData.pieces,
+                                    totalCount: undatedData.totalCount
+                                )
                             }
-
-                            Divider()
-
-                            detailSection
                         }
                         .padding(20)
                     }
@@ -77,12 +92,29 @@ struct LookbackView: View {
                     yearStepper
 
                     Button {
-                        // Filter pop-up arrives in #33
+                        showingFilterPopover.toggle()
                     } label: {
-                        Label("Filter", systemImage: "line.3.horizontal.decrease.circle")
+                        HStack(spacing: 5) {
+                            Image(systemName: filter.hasActiveFilters
+                                ? "line.3.horizontal.decrease.circle.fill"
+                                : "line.3.horizontal.decrease.circle")
+                            Text(filter.activeFilterCount > 0 ? "Filter (\(filter.activeFilterCount))" : "Filter")
+                        }
+                        .foregroundStyle(filter.hasActiveFilters ? Color.accentColor : Color.primary)
                     }
-                    .disabled(true)
                     .help("Look-back filters")
+                    .popover(isPresented: $showingFilterPopover, arrowEdge: .top) {
+                        LookbackFilterPopover(
+                            filter: $filter,
+                            availableYears: availableYears,
+                            onSelectYearChoice: { choice in
+                                selectYearChoice(choice)
+                            },
+                            onDone: {
+                                showingFilterPopover = false
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -91,19 +123,19 @@ struct LookbackView: View {
     private var yearStepper: some View {
         HStack(spacing: 4) {
             Button {
-                stepYear(by: 1)
+                stepYearChoice(by: 1)
             } label: {
                 Image(systemName: "chevron.left")
             }
             .disabled(!canStepEarlier)
             .help("Earlier year")
 
-            Text(String(selectedYear))
+            Text(filter.yearChoice.displayLabel)
                 .font(.headline.monospacedDigit())
-                .frame(minWidth: 44)
+                .frame(minWidth: filter.yearChoice.isUndated ? 62 : 44)
 
             Button {
-                stepYear(by: -1)
+                stepYearChoice(by: -1)
             } label: {
                 Image(systemName: "chevron.right")
             }
@@ -112,17 +144,29 @@ struct LookbackView: View {
         }
     }
 
-    private func stepYear(by delta: Int) {
-        guard let idx = selectedYearIndex else { return }
+    private func stepYearChoice(by delta: Int) {
+        guard let idx = selectedChoiceIndex else { return }
         let targetIndex = idx + delta
-        guard availableYears.indices.contains(targetIndex) else { return }
-        let nextYear = availableYears[targetIndex]
-        selectedYear = nextYear
-        let nextYearData = LookbackBuilder.buildYear(nextYear, from: items, pieces: model.pieces, today: today)
-        selection = nextYearData.defaultSelection
+        guard yearChoices.indices.contains(targetIndex) else { return }
+        selectYearChoice(yearChoices[targetIndex])
     }
 
-    private var monthsGrid: some View {
+    private func selectYearChoice(_ choice: LookbackYearChoice) {
+        guard choice != filter.yearChoice else { return }
+        filter.yearChoice = choice
+        if case .year(let nextYear) = choice {
+            let nextYearData = LookbackBuilder.buildYear(
+                nextYear,
+                from: items,
+                pieces: model.pieces,
+                filter: filter,
+                today: today
+            )
+            selection = nextYearData.defaultSelection
+        }
+    }
+
+    private func monthsGrid(for yearData: LookbackYearData) -> some View {
         LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: 4),
             alignment: .leading,
@@ -164,7 +208,7 @@ struct LookbackView: View {
     }
 
     @ViewBuilder
-    private var detailSection: some View {
+    private func detailSection(for yearData: LookbackYearData) -> some View {
         switch selection {
         case .day(let date):
             let dayData = yearData.day(date)
@@ -231,32 +275,44 @@ struct LookbackView: View {
             }
 
         case .undated:
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Undated finishes · \(yearData.totalUndatedCount)")
-                    .font(.title3.weight(.semibold))
+            undatedFinishesSection(
+                completions: yearData.undatedCompletions,
+                pieces: yearData.undatedPieces,
+                totalCount: yearData.totalUndatedCount
+            )
+        }
+    }
 
-                Text("Finishes without a date (such as IMDb ratings, Goodreads rows without a Date Read, clippings without a created date, or Deepwell items without a finish date) cannot be placed on a calendar.")
+    private func undatedFinishesSection(
+        completions: [LookbackCompletion],
+        pieces: [Piece],
+        totalCount: Int
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Undated finishes · \(totalCount)")
+                .font(.title3.weight(.semibold))
+
+            Text("Finishes without a date (such as IMDb ratings, Goodreads rows without a Date Read, clippings without a created date, or Deepwell items without a finish date) cannot be placed on a calendar.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            if totalCount == 0 {
+                Text(filter.hasActiveFilters ? "No undated finishes match the current filters." : "No undated finishes.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-
-                if yearData.totalUndatedCount == 0 {
-                    Text("No undated finishes.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                } else {
-                    if !yearData.undatedCompletions.isEmpty {
-                        CompletionTileGrid(
-                            completions: yearData.undatedCompletions,
-                            coverCache: model.coverCache
-                        )
-                    }
-                    if !yearData.undatedPieces.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(pieceCountLabel(yearData.undatedPieces.count))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            PieceListView(pieces: yearData.undatedPieces, limit: 200)
-                        }
+            } else {
+                if !completions.isEmpty {
+                    CompletionTileGrid(
+                        completions: completions,
+                        coverCache: model.coverCache
+                    )
+                }
+                if !pieces.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(pieceCountLabel(pieces.count))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        PieceListView(pieces: pieces, limit: 200)
                     }
                 }
             }
@@ -781,6 +837,178 @@ private struct CompletionCoverTile: View {
                let decoded = NSImage(data: data) {
                 image = decoded
             }
+        }
+    }
+}
+
+private struct LookbackFilterPopover: View {
+    @Binding var filter: LookbackFilter
+    let availableYears: [Int]
+    let onSelectYearChoice: (LookbackYearChoice) -> Void
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                sectionHeader("Year")
+                FlowLayout(spacing: 6) {
+                    ForEach(availableYears, id: \.self) { year in
+                        let choice = LookbackYearChoice.year(year)
+                        FilterChipButton(
+                            title: String(year),
+                            isSelected: filter.yearChoice == choice
+                        ) {
+                            onSelectYearChoice(choice)
+                        }
+                    }
+
+                    FilterChipButton(
+                        title: "Undated",
+                        isSelected: filter.yearChoice == .undated
+                    ) {
+                        onSelectYearChoice(.undated)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                sectionHeader("Types")
+                FlowLayout(spacing: 6) {
+                    ForEach(ItemType.allCases, id: \.self) { type in
+                        FilterChipButton(
+                            title: type.pluralName,
+                            isSelected: filter.types.contains(type)
+                        ) {
+                            filter.toggleType(type)
+                        }
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                sectionHeader("Pieces")
+                Picker("Pieces", selection: $filter.showPieces) {
+                    Text("Shown").tag(true)
+                    Text("Hidden").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                sectionHeader("Search")
+                HStack(spacing: 6) {
+                    TextField("Titles, creators, and sites", text: $filter.query)
+                        .textFieldStyle(.roundedBorder)
+
+                    if !filter.query.isEmpty {
+                        Button {
+                            filter.query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Clear search")
+                    }
+                }
+            }
+
+            Divider()
+
+            HStack {
+                Button("Reset") {
+                    filter.reset()
+                }
+                .disabled(!filter.hasActiveFilters)
+
+                Spacer()
+
+                Button("Done") {
+                    onDone()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 330)
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .tracking(0.5)
+    }
+}
+
+private struct FilterChipButton: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule()
+                        .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.08))
+                )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var maxUsedWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > 0 && currentX + size.width > maxWidth {
+                currentX = 0
+                currentY += rowHeight + spacing
+                rowHeight = 0
+            }
+            maxUsedWidth = max(maxUsedWidth, currentX + size.width)
+            currentX += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+
+        return CGSize(
+            width: maxWidth.isFinite ? maxWidth : maxUsedWidth,
+            height: currentY + rowHeight
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
+                currentX = bounds.minX
+                currentY += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: currentX, y: currentY),
+                proposal: ProposedViewSize(size)
+            )
+            currentX += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
         }
     }
 }
