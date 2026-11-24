@@ -21,6 +21,9 @@ struct CairnApp: App {
                         model.openItem(id: itemID)
                     }
                 }
+                .onOpenURL { url in
+                    model.handleIncomingURL(url)
+                }
         }
         .commands {
             CommandGroup(replacing: .appInfo) {

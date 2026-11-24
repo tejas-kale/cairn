@@ -37,11 +37,13 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
 enum AddSheetMode: Identifiable, Hashable {
     case add
     case lookUpAgain(StoredItem)
+    case sharedURL(URL)
 
     var id: String {
         switch self {
         case .add: "add"
         case .lookUpAgain(let stored): "lookup-\(stored.id.uuidString)"
+        case .sharedURL(let url): "shared-\(url.absoluteString)"
         }
     }
 }
@@ -97,6 +99,7 @@ final class AppModel {
     private var isRefreshingTMDB = false
     private var reloadTask: Task<Void, Never>?
     private var clippingsReloadTask: Task<Void, Never>?
+    private var pendingSharedURLs: [URL] = []
     private let deadlineScheduler: DeadlineReminderScheduler
     private var pendingOpenItemID: UUID?
 
@@ -203,7 +206,10 @@ final class AppModel {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refresh(triggerTMDBRefresh: true) }
+            Task { @MainActor in
+                self?.refresh(triggerTMDBRefresh: true)
+                self?.drainShareInbox()
+            }
         }
         openLibrary()
     }
@@ -227,6 +233,45 @@ final class AppModel {
 
     func openLookUpAgain(for stored: StoredItem) {
         activeAddSheet = .lookUpAgain(stored)
+    }
+
+    func handleIncomingURL(_ url: URL) {
+        if url.scheme?.lowercased() == "cairn" {
+            drainShareInbox()
+            return
+        }
+        if ShareInbox.isHTTPURL(url) {
+            enqueueSharedURL(url)
+            drainShareInbox()
+        }
+    }
+
+    func drainShareInbox() {
+        guard case .ready = phase else { return }
+        let payloads = ShareInbox(directory: SharedConfig.inboxDirectory).drain()
+        for payload in payloads {
+            enqueueSharedURL(payload.url)
+        }
+        presentNextSharedURLIfNeeded()
+    }
+
+    func presentNextSharedURLIfNeeded() {
+        guard case .ready = phase,
+              activeAddSheet == nil,
+              !pendingSharedURLs.isEmpty else {
+            return
+        }
+        let next = pendingSharedURLs.removeFirst()
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        activeAddSheet = .sharedURL(next)
+    }
+
+    private func enqueueSharedURL(_ url: URL) {
+        if case .sharedURL(let current) = activeAddSheet, current == url {
+            return
+        }
+        guard !pendingSharedURLs.contains(url) else { return }
+        pendingSharedURLs.append(url)
     }
 
     func openItem(id: UUID) {
@@ -292,6 +337,7 @@ final class AppModel {
                 pendingReviewLists = pending
                 startWatcher(at: loc)
                 loadClippings()
+                drainShareInbox()
                 reconcileDeadlineReminders()
                 if let pendingID = pendingOpenItemID {
                     pendingOpenItemID = nil
