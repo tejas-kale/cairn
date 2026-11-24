@@ -10,6 +10,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.9"
+    DEVELOPMENT_TEAM: NDMG62GXZA
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
@@ -88,6 +89,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.tejaskale.cairn.ShareExtension
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Extensions/ShareExtension/Info.plist
+        PROVISIONING_PROFILE_REQUIRED: YES
     entitlements:
       path: Extensions/ShareExtension/ShareExtension.entitlements
       properties:
