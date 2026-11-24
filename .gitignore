@@ -8,3 +8,4 @@ xcuserdata/
 Cairn.xcodeproj/
 Config/Local.xcconfig
 .claude/
+.worktrees/
