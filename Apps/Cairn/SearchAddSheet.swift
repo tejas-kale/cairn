@@ -5,14 +5,6 @@ import CairnLibrary
 import CairnQueue
 import CairnMetadata
 
-private enum AddModeChoice: String, CaseIterable, Identifiable {
-    case queue = "Queue"
-    case startedToday = "Started today"
-    case finishedOn = "Finished on…"
-
-    var id: Self { self }
-}
-
 struct SearchAddSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -21,6 +13,7 @@ struct SearchAddSheet: View {
 
     @State private var query: String
     @State private var candidates: [LookupCandidate] = []
+    @State private var linkResolution: LinkResolution?
     @State private var isSearching = false
     @State private var hasSearched = false
     @State private var searchError: String?
@@ -32,6 +25,10 @@ struct SearchAddSheet: View {
     @State private var queuePlacement: QueuePlacement = .bottom
     @State private var bookFormat: AttemptFormat = .paper
     @State private var finishedDate = Date()
+
+    // Course Open Graph prefill fields (for `.unknownLink`)
+    @State private var courseTitle = ""
+    @State private var courseLessonsText = ""
 
     // Hand-entry fallback fields
     @State private var handType: ItemType = .book
@@ -79,14 +76,26 @@ struct SearchAddSheet: View {
         return hasTitle && validYear
     }
 
+    private var showBookFormatPicker: Bool {
+        guard addMode != .queue else { return false }
+        if case .unknownLink = linkResolution { return false }
+        return !showingHandEntry || handType == .book
+    }
+
+    private var showAddOptionsBar: Bool {
+        guard existingItem == nil else { return false }
+        if case .sendToDeepwell = linkResolution { return false }
+        return true
+    }
+
     private var selectedAddAction: AddAction {
         switch addMode {
         case .queue:
-            return .queue(queuePlacement)
+            .queue(queuePlacement)
         case .startedToday:
-            return .startedToday(format: bookFormat)
+            .startedToday(format: showBookFormatPicker ? bookFormat : nil)
         case .finishedOn:
-            return .finishedOn(date: CalendarDate(date: finishedDate), format: bookFormat)
+            .finishedOn(date: CalendarDate(date: finishedDate), format: showBookFormatPicker ? bookFormat : nil)
         }
     }
 
@@ -96,11 +105,6 @@ struct SearchAddSheet: View {
         case .startedToday: "Add & Start"
         case .finishedOn: "Add as Finished"
         }
-    }
-
-    private var showBookFormatPicker: Bool {
-        guard addMode != .queue else { return false }
-        return !showingHandEntry || handType == .book
     }
 
     var body: some View {
@@ -126,10 +130,8 @@ struct SearchAddSheet: View {
                     }
                 if !query.isEmpty {
                     Button {
+                        clearQueryState()
                         query = ""
-                        candidates = []
-                        hasSearched = false
-                        searchError = nil
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -153,8 +155,15 @@ struct SearchAddSheet: View {
                 .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
 
-            if existingItem == nil {
-                addOptionsBar
+            if showAddOptionsBar {
+                AddOptionsBar(
+                    addMode: $addMode,
+                    queuePlacement: $queuePlacement,
+                    bookFormat: $bookFormat,
+                    finishedDate: $finishedDate,
+                    showBookFormatPicker: showBookFormatPicker,
+                    formatLabel: showingHandEntry ? "Format" : "Book format"
+                )
             }
 
             if showingHandEntry && existingItem == nil {
@@ -212,11 +221,7 @@ struct SearchAddSheet: View {
             if showingHandEntry { return }
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
-                searchTask?.cancel()
-                candidates = []
-                hasSearched = false
-                searchError = nil
-                isSearching = false
+                clearQueryState()
             } else {
                 triggerSearch(immediate: false)
             }
@@ -228,128 +233,85 @@ struct SearchAddSheet: View {
 
     @ViewBuilder
     private var resultsSection: some View {
-        if candidates.isEmpty {
-            if isSearching {
-                VStack(spacing: 10) {
-                    ProgressView()
-                    Text("Searching…")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if hasSearched {
-                ContentUnavailableView {
-                    Label("No matches found", systemImage: "magnifyingglass")
-                } description: {
-                    if existingItem == nil {
-                        Text("Try another title or link, or add the item by hand.")
-                    } else {
-                        Text("Try a different title, creator, or link.")
-                    }
-                } actions: {
-                    if existingItem == nil {
-                        Button("Add by hand") {
-                            handTitle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                            showingHandEntry = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView(
-                    "Search to add an item",
-                    systemImage: "magnifyingglass",
-                    description: Text("Enter a title or paste an ISBN or link to look it up.")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        } else {
-            List(candidates) { candidate in
-                CandidateRow(
-                    candidate: candidate,
-                    coverCache: model.coverCache,
-                    actionTitle: existingItem == nil ? "Add" : "Match"
-                ) {
-                    selectCandidate(candidate)
-                }
-            }
-            .listStyle(.inset)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(.quaternary, lineWidth: 1)
+        switch linkResolution {
+        case .sendToDeepwell(let url, let title, let imageURL, let siteName):
+            SendToDeepwellView(
+                url: url,
+                title: title,
+                imageURL: imageURL,
+                siteName: siteName,
+                coverCache: model.coverCache
             )
-        }
-    }
 
-    private var addOptionsBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("Add as", selection: $addMode) {
-                ForEach(AddModeChoice.allCases) { choice in
-                    Text(choice.rawValue).tag(choice)
-                }
+        case .unknownLink(let url, _, let imageURL, let description):
+            UnknownLinkView(
+                url: url,
+                imageURL: imageURL,
+                description: description,
+                coverCache: model.coverCache,
+                courseTitle: $courseTitle,
+                lessonsText: $courseLessonsText,
+                submitTitle: "Add as course",
+                isSubmitting: isApplyingSelection
+            ) { resolvedTitle, lessonsCount in
+                addAsCourse(url: url, title: resolvedTitle, imageURL: imageURL, lessonsCount: lessonsCount)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
 
-            HStack(spacing: 12) {
-                switch addMode {
-                case .queue:
-                    Text("Placement")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Picker("Placement", selection: $queuePlacement) {
-                        ForEach(QueuePlacement.allCases) { placement in
-                            Text(placement.displayName).tag(placement)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 220)
-                    Spacer()
-
-                case .startedToday:
-                    if showBookFormatPicker {
-                        Text(showingHandEntry ? "Format" : "Book format")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        Picker("Format", selection: $bookFormat) {
-                            ForEach(AttemptFormat.standardBookFormats, id: \.self) { format in
-                                Text(format.displayName).tag(format)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 250)
-                    } else {
-                        Text("Creates an open attempt dated today.")
+        case .directWork, .candidates, .none:
+            if candidates.isEmpty {
+                if isSearching {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("Searching…")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
-                    Spacer()
-
-                case .finishedOn:
-                    DatePicker("Date", selection: $finishedDate, displayedComponents: .date)
-                        .datePickerStyle(.compact)
-                        .labelsHidden()
-
-                    if showBookFormatPicker {
-                        Picker("Format", selection: $bookFormat) {
-                            ForEach(AttemptFormat.standardBookFormats, id: \.self) { format in
-                                Text(format.displayName).tag(format)
-                            }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if hasSearched {
+                    ContentUnavailableView {
+                        Label("No matches found", systemImage: "magnifyingglass")
+                    } description: {
+                        if existingItem == nil {
+                            Text("Try another title or link, or add the item by hand.")
+                        } else {
+                            Text("Try a different title, creator, or link.")
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 230)
+                    } actions: {
+                        if existingItem == nil {
+                            Button("Add by hand") {
+                                handTitle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                                showingHandEntry = true
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
                     }
-                    Spacer()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ContentUnavailableView(
+                        "Search to add an item",
+                        systemImage: "magnifyingglass",
+                        description: Text("Enter a title or paste an ISBN or link to look it up.")
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            } else {
+                List(candidates) { candidate in
+                    CandidateRow(
+                        candidate: candidate,
+                        coverCache: model.coverCache,
+                        actionTitle: existingItem == nil ? "Add" : "Match"
+                    ) {
+                        selectCandidate(candidate)
+                    }
+                }
+                .listStyle(.inset)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(.quaternary, lineWidth: 1)
+                )
             }
         }
-        .padding(10)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var handEntrySection: some View {
@@ -367,6 +329,17 @@ struct SearchAddSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func clearQueryState() {
+        searchTask?.cancel()
+        candidates = []
+        linkResolution = nil
+        courseTitle = ""
+        courseLessonsText = ""
+        hasSearched = false
+        searchError = nil
+        isSearching = false
+    }
+
     private func triggerSearch(immediate: Bool) {
         searchTask?.cancel()
         let currentQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -381,6 +354,29 @@ struct SearchAddSheet: View {
             await MainActor.run {
                 isSearching = true
                 searchError = nil
+                linkResolution = nil
+            }
+
+            if let url = LinkResolver.parseHTTPURL(from: currentQuery) {
+                do {
+                    let resolution = try await model.resolveLink(url)
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        isSearching = false
+                        hasSearched = true
+                        handleLinkResolution(resolution)
+                    }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        isSearching = false
+                        hasSearched = true
+                        searchError = "Lookup failed: \(error.localizedDescription)"
+                    }
+                }
+                return
             }
 
             let typeFilter: ItemType? = existingItem.flatMap { stored in
@@ -416,6 +412,28 @@ struct SearchAddSheet: View {
         }
     }
 
+    @MainActor
+    private func handleLinkResolution(_ resolution: LinkResolution) {
+        switch resolution {
+        case .directWork(let candidate):
+            selectCandidate(candidate)
+        case .candidates(let list):
+            candidates = list
+        case .sendToDeepwell:
+            candidates = []
+            if existingItem == nil {
+                linkResolution = resolution
+            }
+        case .unknownLink(_, let title, _, _):
+            candidates = []
+            if existingItem == nil {
+                courseTitle = title ?? ""
+                courseLessonsText = ""
+                linkResolution = resolution
+            }
+        }
+    }
+
     private func selectCandidate(_ candidate: LookupCandidate) {
         guard !isApplyingSelection else { return }
         isApplyingSelection = true
@@ -432,103 +450,22 @@ struct SearchAddSheet: View {
             }
         }
     }
-}
 
-private struct CandidateRow: View {
-    let candidate: LookupCandidate
-    let coverCache: CoverCache
-    let actionTitle: String
-    let onSelect: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            CoverThumbnailView(
-                url: candidate.coverURL,
-                itemType: candidate.type,
-                coverCache: coverCache
+    private func addAsCourse(url: URL, title: String, imageURL: URL?, lessonsCount: Int?) {
+        guard !isApplyingSelection else { return }
+        isApplyingSelection = true
+        searchTask?.cancel()
+        Task {
+            await model.addCourse(
+                url: url,
+                title: title,
+                imageURL: imageURL,
+                lessonsCount: lessonsCount,
+                action: selectedAddAction
             )
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(candidate.title)
-                    .font(.headline)
-                    .lineLimit(2)
-
-                HStack(spacing: 6) {
-                    if let creator = candidate.creator, !creator.isEmpty {
-                        Text(creator)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    if let year = candidate.year {
-                        Text(String(year))
-                            .foregroundStyle(.tertiary)
-                    }
-                    if let length = candidate.length {
-                        Text("\(length.value) \(length.unit.rawValue)")
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .font(.subheadline)
-            }
-
-            Spacer()
-
-            Text(candidate.type.displayName)
-                .font(.caption)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(.quaternary, in: Capsule())
-
-            Button(actionTitle, action: onSelect)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2, perform: onSelect)
-    }
-}
-
-private struct CoverThumbnailView: View {
-    let url: URL?
-    let itemType: ItemType
-    let coverCache: CoverCache
-
-    @State private var image: NSImage?
-
-    private var placeholderSystemImage: String {
-        switch itemType {
-        case .book: "book.closed"
-        case .film: "film"
-        case .series: "tv"
-        case .album: "opticaldisc"
-        case .podcast: "mic"
-        case .course: "graduationcap"
-        }
-    }
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 4)
-                .fill(.quaternary.opacity(0.6))
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: placeholderSystemImage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(width: 36, height: 52)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .task(id: url) {
-            image = nil
-            guard let url else { return }
-            if let data = try? await coverCache.data(for: url),
-               let decoded = NSImage(data: data) {
-                image = decoded
+            await MainActor.run {
+                isApplyingSelection = false
+                dismiss()
             }
         }
     }

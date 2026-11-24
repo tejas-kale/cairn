@@ -157,6 +157,56 @@ final class MusicBrainzClientTests: XCTestCase {
         let empty = try await client.search(query: "   ")
         XCTAssertTrue(empty.isEmpty)
     }
+
+    func testLookupAndResolveReleaseURLResolvesViaReleaseGroup() async throws {
+        let releaseMBID = "11111111-2222-4333-8444-555555555555"
+        let rgMBID = "b1a9c0e7-1234-4abc-9def-0123456789ab"
+        let releaseJSON = """
+        {
+          "id": "\(releaseMBID)",
+          "title": "Kind of Blue (Legacy Edition)",
+          "date": "2009-01-20",
+          "artist-credit": [
+            { "name": "Miles Davis" }
+          ],
+          "release-group": {
+            "id": "\(rgMBID)",
+            "title": "Kind of Blue",
+            "first-release-date": "1959-08-17"
+          }
+        }
+        """
+
+        let mock = MockHTTPFetcher { request in
+            let url = try XCTUnwrap(request.url)
+            if url.path == "/ws/2/release/\(releaseMBID)" {
+                return (Data(releaseJSON.utf8), MockHTTPFetcher.okResponse(url: url))
+            }
+            return (Data(), MockHTTPFetcher.okResponse(url: url, statusCode: 404))
+        }
+        let client = MusicBrainzClient(
+            fetcher: mock,
+            rateLimiter: RateLimiter(minimumIntervalsByHost: [:])
+        )
+
+        let result = try await client.resolve(query: "https://musicbrainz.org/release/\(releaseMBID)")
+        guard case .directMatch(let candidate) = result else {
+            return XCTFail("Expected .directMatch for MusicBrainz release URL, got \(result)")
+        }
+
+        XCTAssertEqual(candidate.title, "Kind of Blue")
+        XCTAssertEqual(candidate.creator, "Miles Davis")
+        XCTAssertEqual(candidate.year, 1959)
+        XCTAssertEqual(candidate.ids, ["musicbrainz": rgMBID])
+        XCTAssertEqual(
+            candidate.link,
+            URL(string: "https://musicbrainz.org/release-group/\(rgMBID)")
+        )
+        XCTAssertEqual(
+            candidate.coverURL,
+            URL(string: "https://coverartarchive.org/release-group/\(rgMBID)/front-500")
+        )
+    }
 }
 
 private final class TestClock: @unchecked Sendable {

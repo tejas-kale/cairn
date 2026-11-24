@@ -48,8 +48,8 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             return try await resolveISBN(isbn)
         }
 
-        if let workOLID = Self.extractOpenLibraryWorkOLID(fromURLString: trimmed),
-           let candidate = try await lookup(id: workOLID) {
+        if let olid = Self.extractOpenLibraryOLID(fromURLString: trimmed),
+           let candidate = try await lookup(id: olid) {
             return .directMatch(candidate)
         }
 
@@ -69,7 +69,12 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             }
         }
 
-        guard let olid = Self.extractOLID(from: trimmed) else { return nil }
+        guard let olid = Self.extractOpenLibraryOLID(fromURLString: trimmed) ?? Self.extractOLID(from: trimmed) else {
+            return nil
+        }
+        if olid.uppercased().hasSuffix("M") {
+            return try await fetchEdition(olid: olid.uppercased())
+        }
         return try await fetchWork(olid: olid)
     }
 
@@ -190,14 +195,43 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             return nil
         }
 
-        let work = try await fetchWork(olid: workOLID)
-        let editionOLID = Self.extractOLID(from: edition.key)
-        let isbn13 = (isbn.count == 13 ? isbn : nil)
+        return try await makeCandidate(fromEdition: edition, workOLID: workOLID, preferredISBN: isbn)
+    }
+
+    private func fetchEdition(olid: String) async throws -> LookupCandidate? {
+        guard let url = URL(string: "https://openlibrary.org/books/\(olid).json") else {
+            throw MetadataError.invalidURL(olid)
+        }
+        guard let data = try await getOptionalData(from: url) else {
+            return nil
+        }
+        let edition = try decode(EditionDoc.self, from: data)
+        let workOLID = edition.works?.compactMap { Self.extractOLID(from: $0.key) }.first
+        return try await makeCandidate(fromEdition: edition, workOLID: workOLID, editionFallbackOLID: olid)
+    }
+
+    private func makeCandidate(
+        fromEdition edition: EditionDoc,
+        workOLID: String?,
+        preferredISBN: String? = nil,
+        editionFallbackOLID: String? = nil
+    ) async throws -> LookupCandidate? {
+        let work: LookupCandidate? = if let workOLID {
+            try await fetchWork(olid: workOLID)
+        } else {
+            nil
+        }
+
+        let resolvedOLID = workOLID ?? Self.extractOLID(from: edition.key) ?? editionFallbackOLID
+        let editionOLID = Self.extractOLID(from: edition.key) ?? editionFallbackOLID
+        let isbn13 = (preferredISBN?.count == 13 ? preferredISBN : nil)
             ?? edition.isbn_13?.first
             ?? work?.ids["isbn13"]
 
         var ids = work?.ids ?? [:]
-        ids["open_library"] = workOLID
+        if let resolvedOLID, !resolvedOLID.isEmpty {
+            ids["open_library"] = resolvedOLID
+        }
         if let isbn13, !isbn13.isEmpty {
             ids["isbn13"] = isbn13
         }
@@ -226,6 +260,13 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         guard !title.isEmpty else { return nil }
 
         let year = work?.year ?? Self.extractYear(from: edition.publish_date)
+        let link: URL? = if let workOLID {
+            URL(string: "https://openlibrary.org/works/\(workOLID)")
+        } else if let editionOLID {
+            URL(string: "https://openlibrary.org/books/\(editionOLID)")
+        } else {
+            nil
+        }
 
         return LookupCandidate(
             type: .book,
@@ -234,7 +275,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             year: year,
             length: length,
             ids: ids,
-            link: URL(string: "https://openlibrary.org/works/\(workOLID)"),
+            link: link,
             coverURL: coverURL,
             matchSource: id,
             needsLookup: false
@@ -455,7 +496,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         return last.isEmpty ? nil : last
     }
 
-    private static func extractOpenLibraryWorkOLID(fromURLString raw: String) -> String? {
+    static func extractOpenLibraryOLID(fromURLString raw: String) -> String? {
         guard let url = URL(string: raw),
               let host = url.host?.lowercased(),
               host == "openlibrary.org" || host.hasSuffix(".openlibrary.org") else {
@@ -464,8 +505,15 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         let parts = url.pathComponents
         if let worksIndex = parts.firstIndex(of: "works"),
            worksIndex + 1 < parts.count {
-            let candidate = parts[worksIndex + 1]
+            let candidate = parts[worksIndex + 1].uppercased()
             if candidate.hasPrefix("OL") && candidate.hasSuffix("W") {
+                return candidate
+            }
+        }
+        if let booksIndex = parts.firstIndex(of: "books"),
+           booksIndex + 1 < parts.count {
+            let candidate = parts[booksIndex + 1].uppercased()
+            if candidate.hasPrefix("OL") && candidate.hasSuffix("M") {
                 return candidate
             }
         }
