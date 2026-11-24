@@ -918,7 +918,7 @@ private struct LookbackFilterPopover: View {
             VStack(alignment: .leading, spacing: 6) {
                 sectionHeader("Search")
                 HStack(spacing: 6) {
-                    TextField("Titles, creators, and sites", text: $filter.query)
+                    TextField("Titles and sites", text: $filter.query)
                         .textFieldStyle(.roundedBorder)
 
                     if !filter.query.isEmpty {
