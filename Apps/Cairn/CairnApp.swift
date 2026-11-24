@@ -1,0 +1,29 @@
+import SwiftUI
+
+@main
+struct CairnApp: App {
+    @State private var model = AppModel()
+
+    var body: some Scene {
+        Window("Cairn", id: "main") {
+            RootView(model: model)
+                .frame(minWidth: 760, minHeight: 500)
+        }
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Add by hand…") {
+                    model.showingAddByHand = true
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(model.phase == .opening)
+            }
+            CommandGroup(after: .sidebar) {
+                Divider()
+                Button("Refresh Library") {
+                    model.refresh()
+                }
+                .keyboardShortcut("r", modifiers: .command)
+            }
+        }
+    }
+}

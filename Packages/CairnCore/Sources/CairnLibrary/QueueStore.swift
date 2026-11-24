@@ -1,0 +1,40 @@
+import Foundation
+import CairnModel
+
+/// Reads and writes `<library>/Queue.yaml`.
+public struct QueueStore: Sendable {
+    public let fileURL: URL
+
+    public init(libraryRoot: URL) {
+        self.fileURL = libraryRoot.appendingPathComponent("Queue.yaml")
+    }
+
+    public func ensureExists(fileManager fm: FileManager = .default) throws {
+        guard !fm.fileExists(atPath: fileURL.path) else { return }
+        try save([])
+    }
+
+    public func load(fileManager fm: FileManager = .default) throws -> [UUID] {
+        guard fm.fileExists(atPath: fileURL.path) else { return [] }
+        let text = try CoordinatedFile.readString(fileURL)
+        return try QueueCodec.decode(text)
+    }
+
+    public func save(_ ids: [UUID]) throws {
+        try CoordinatedFile.write(QueueCodec.encode(ids), to: fileURL)
+    }
+
+    public func append(_ id: UUID, atTop: Bool = false, fileManager fm: FileManager = .default) throws {
+        try ensureExists(fileManager: fm)
+        try CoordinatedFile.update(fileURL) { current in
+            var ids = try QueueCodec.decode(current)
+            ids.removeAll { $0 == id }
+            if atTop {
+                ids.insert(id, at: 0)
+            } else {
+                ids.append(id)
+            }
+            return QueueCodec.encode(ids)
+        }
+    }
+}

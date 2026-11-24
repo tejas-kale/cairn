@@ -1,0 +1,198 @@
+import Foundation
+
+/// Pace defaults per item type (spec §7, §11).
+public struct PaceSettings: Hashable, Codable, Sendable {
+    public var pagesPerDay: Int
+    public var episodesPerDay: Int
+    public var lessonsPerTwoDays: Int
+
+    public init(pagesPerDay: Int = 30, episodesPerDay: Int = 1, lessonsPerTwoDays: Int = 1) {
+        self.pagesPerDay = pagesPerDay
+        self.episodesPerDay = episodesPerDay
+        self.lessonsPerTwoDays = lessonsPerTwoDays
+    }
+
+    public static let `default` = PaceSettings()
+}
+
+/// Deadline reminder settings stored in `Cairn.yaml` (spec §7, §11).
+public struct DeadlineReminderSettings: Hashable, Codable, Sendable {
+    public var enabled: Bool
+    public var time: String
+
+    public init(enabled: Bool = true, time: String = "09:00") {
+        self.enabled = enabled
+        self.time = time
+    }
+
+    public static let `default` = DeadlineReminderSettings()
+}
+
+/// Site-to-kind lists stored in `Cairn.yaml` (spec §8, §11).
+public struct SiteLists: Hashable, Codable, Sendable {
+    public var video: [String]
+    public var episode: [String]
+    public var deepwellOnly: [String]
+
+    public init(
+        video: [String] = ["youtube.com"],
+        episode: [String] = ["liberopodcast.com", "pushkin.fm"],
+        deepwellOnly: [String] = []
+    ) {
+        self.video = video
+        self.episode = episode
+        self.deepwellOnly = deepwellOnly
+    }
+
+    public static let `default` = SiteLists()
+}
+
+/// Library-wide settings stored in `Cairn.yaml` (spec §4, §11).
+public struct CairnConfig: Hashable, Sendable {
+    public var pace: PaceSettings
+    public var deadlineReminders: DeadlineReminderSettings
+    public var siteLists: SiteLists
+    public var ignoredIDs: [String: [String]]
+    public var importPreferences: [String: String]
+    public var firstRunCompleted: Bool
+    public var extraSettings: [String]
+
+    public init(
+        pace: PaceSettings = .default,
+        deadlineReminders: DeadlineReminderSettings = .default,
+        siteLists: SiteLists = .default,
+        ignoredIDs: [String: [String]] = [:],
+        importPreferences: [String: String] = [:],
+        firstRunCompleted: Bool = false,
+        extraSettings: [String] = []
+    ) {
+        self.pace = pace
+        self.deadlineReminders = deadlineReminders
+        self.siteLists = siteLists
+        self.ignoredIDs = ignoredIDs
+        self.importPreferences = importPreferences
+        self.firstRunCompleted = firstRunCompleted
+        self.extraSettings = extraSettings
+    }
+
+    public static let `default` = CairnConfig()
+}
+
+/// Encodes and decodes `Cairn.yaml` while preserving unknown top-level settings.
+public enum CairnConfigCodec {
+    private static let knownKeys: Set<String> = [
+        "pace", "deadline_reminders", "site_lists", "ignored_ids", "import_preferences", "first_run_completed",
+    ]
+
+    public static func encode(_ config: CairnConfig) -> String {
+        var lines: [String] = []
+        lines.append("pace:")
+        lines.append("  pages_per_day: \(config.pace.pagesPerDay)")
+        lines.append("  episodes_per_day: \(config.pace.episodesPerDay)")
+        lines.append("  lessons_per_two_days: \(config.pace.lessonsPerTwoDays)")
+
+        lines.append("deadline_reminders:")
+        lines.append("  enabled: \(config.deadlineReminders.enabled ? "true" : "false")")
+        lines.append("  time: \(YAMLSubset.quote(config.deadlineReminders.time))")
+
+        lines.append("site_lists:")
+        lines.append("  video: \(formatStringList(config.siteLists.video))")
+        lines.append("  episode: \(formatStringList(config.siteLists.episode))")
+        lines.append("  deepwell_only: \(formatStringList(config.siteLists.deepwellOnly))")
+
+        if config.ignoredIDs.isEmpty {
+            lines.append("ignored_ids: {}")
+        } else {
+            lines.append("ignored_ids:")
+            for key in config.ignoredIDs.keys.sorted() {
+                let values = config.ignoredIDs[key] ?? []
+                lines.append("  \(YAMLSubset.formatScalar(key)): \(formatStringList(values))")
+            }
+        }
+
+        if config.importPreferences.isEmpty {
+            lines.append("import_preferences: {}")
+        } else {
+            lines.append("import_preferences:")
+            for key in config.importPreferences.keys.sorted() {
+                let value = config.importPreferences[key] ?? ""
+                lines.append("  \(YAMLSubset.formatScalar(key)): \(YAMLSubset.formatScalar(value))")
+            }
+        }
+
+        lines.append("first_run_completed: \(config.firstRunCompleted ? "true" : "false")")
+        lines.append(contentsOf: config.extraSettings)
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    public static func decode(_ text: String) throws -> CairnConfig {
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let rawLines = normalized.components(separatedBy: "\n")
+        let entries = YAMLSubset.splitTopLevelEntries(rawLines)
+
+        var parsed: [String: YAMLSubset.Node] = [:]
+        var extras: [String] = []
+        for entry in entries {
+            if knownKeys.contains(entry.key) {
+                parsed[entry.key] = try YAMLSubset.parseEntry(entry)
+            } else {
+                extras.append(contentsOf: entry.rawLines)
+            }
+        }
+
+        var config = CairnConfig.default
+        config.extraSettings = extras
+
+        if let paceNode = parsed["pace"], paceNode != .null {
+            if let v = paceNode["pages_per_day"]?.stringValue, let n = Int(v) { config.pace.pagesPerDay = n }
+            if let v = paceNode["episodes_per_day"]?.stringValue, let n = Int(v) { config.pace.episodesPerDay = n }
+            if let v = paceNode["lessons_per_two_days"]?.stringValue, let n = Int(v) { config.pace.lessonsPerTwoDays = n }
+        }
+
+        if let remNode = parsed["deadline_reminders"], remNode != .null {
+            if let v = remNode["enabled"]?.stringValue?.lowercased() {
+                config.deadlineReminders.enabled = (v == "true" || v == "yes")
+            }
+            if let t = remNode["time"]?.stringValue, !t.isEmpty {
+                config.deadlineReminders.time = t
+            }
+        }
+
+        if let sitesNode = parsed["site_lists"], sitesNode != .null {
+            if let list = decodeStringList(sitesNode["video"]) { config.siteLists.video = list }
+            if let list = decodeStringList(sitesNode["episode"]) { config.siteLists.episode = list }
+            if let list = decodeStringList(sitesNode["deepwell_only"]) { config.siteLists.deepwellOnly = list }
+        }
+
+        if let ignoredNode = parsed["ignored_ids"], let map = ignoredNode.mapEntries {
+            var dict: [String: [String]] = [:]
+            for (k, v) in map {
+                dict[k] = decodeStringList(v) ?? []
+            }
+            config.ignoredIDs = dict
+        }
+
+        if let prefsNode = parsed["import_preferences"], let map = prefsNode.mapEntries {
+            var dict: [String: String] = [:]
+            for (k, v) in map {
+                if let s = v.stringValue { dict[k] = s }
+            }
+            config.importPreferences = dict
+        }
+
+        if let firstRun = parsed["first_run_completed"]?.stringValue?.lowercased() {
+            config.firstRunCompleted = (firstRun == "true" || firstRun == "yes")
+        }
+
+        return config
+    }
+
+    private static func formatStringList(_ items: [String]) -> String {
+        "[\(items.map { YAMLSubset.formatScalar($0) }.joined(separator: ", "))]"
+    }
+
+    private static func decodeStringList(_ node: YAMLSubset.Node?) -> [String]? {
+        guard let list = node?.listItems else { return nil }
+        return list.compactMap(\.stringValue)
+    }
+}
