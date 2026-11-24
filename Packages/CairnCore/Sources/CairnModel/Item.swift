@@ -130,6 +130,15 @@ public struct CalendarDate: Hashable, Codable, Comparable, Sendable {
         calendar.date(from: DateComponents(year: year, month: month, day: day))
     }
 
+    public func addingDays(_ days: Int, calendar: Calendar = .current) -> CalendarDate {
+        let comps = DateComponents(year: year, month: month, day: day, hour: 12)
+        guard let base = calendar.date(from: comps),
+              let shifted = calendar.date(byAdding: .day, value: days, to: base) else {
+            return self
+        }
+        return CalendarDate(date: shifted, calendar: calendar)
+    }
+
     public static func < (lhs: CalendarDate, rhs: CalendarDate) -> Bool {
         if lhs.year != rhs.year { return lhs.year < rhs.year }
         if lhs.month != rhs.month { return lhs.month < rhs.month }
@@ -630,6 +639,20 @@ public struct Item: Hashable, Sendable {
         attempts[idx].outcome = .dropped
         attempts[idx].end = date
         attempts[idx].paused = false
+    }
+
+    /// Drops a queued item without an open attempt, clearing `queued` and recording a dropped attempt (spec §3, §7).
+    public mutating func dropFromQueue(on date: FuzzyDate) throws {
+        guard openAttemptIndex == nil else {
+            throw AttemptError.attemptAlreadyOpen
+        }
+        queued = false
+        attempts.append(Attempt(
+            start: .unknown,
+            end: date,
+            outcome: .dropped,
+            origin: .cairn
+        ))
     }
 }
 
