@@ -2,7 +2,16 @@ import AppKit
 import SwiftUI
 import CairnModel
 import CairnLibrary
+import CairnQueue
 import CairnMetadata
+
+private enum AddModeChoice: String, CaseIterable, Identifiable {
+    case queue = "Queue"
+    case startedToday = "Started today"
+    case finishedOn = "Finished on…"
+
+    var id: Self { self }
+}
 
 struct SearchAddSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -17,6 +26,12 @@ struct SearchAddSheet: View {
     @State private var searchError: String?
     @State private var showingHandEntry = false
     @State private var isApplyingSelection = false
+
+    // Add-step options
+    @State private var addMode: AddModeChoice = .queue
+    @State private var queuePlacement: QueuePlacement = .bottom
+    @State private var bookFormat: AttemptFormat = .paper
+    @State private var finishedDate = Date()
 
     // Hand-entry fallback fields
     @State private var handType: ItemType = .book
@@ -62,6 +77,30 @@ struct SearchAddSheet: View {
         let trimmedYear = handYearText.trimmingCharacters(in: .whitespacesAndNewlines)
         let validYear = trimmedYear.isEmpty || Int(trimmedYear) != nil
         return hasTitle && validYear
+    }
+
+    private var selectedAddAction: AddAction {
+        switch addMode {
+        case .queue:
+            return .queue(queuePlacement)
+        case .startedToday:
+            return .startedToday(format: bookFormat)
+        case .finishedOn:
+            return .finishedOn(date: CalendarDate(date: finishedDate), format: bookFormat)
+        }
+    }
+
+    private var handSubmitTitle: String {
+        switch addMode {
+        case .queue: "Add to Queue"
+        case .startedToday: "Add & Start"
+        case .finishedOn: "Add as Finished"
+        }
+    }
+
+    private var showBookFormatPicker: Bool {
+        guard addMode != .queue else { return false }
+        return !showingHandEntry || handType == .book
     }
 
     var body: some View {
@@ -114,6 +153,10 @@ struct SearchAddSheet: View {
                 .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
 
+            if existingItem == nil {
+                addOptionsBar
+            }
+
             if showingHandEntry && existingItem == nil {
                 handEntrySection
             } else {
@@ -142,12 +185,13 @@ struct SearchAddSheet: View {
                 .keyboardShortcut(.cancelAction)
 
                 if showingHandEntry && existingItem == nil {
-                    Button("Add to Queue") {
+                    Button(handSubmitTitle) {
                         model.addItemByHand(
                             type: handType,
                             title: handTitle,
                             year: parsedHandYear,
-                            creator: handCreator
+                            creator: handCreator,
+                            action: selectedAddAction
                         )
                         dismiss()
                     }
@@ -157,7 +201,7 @@ struct SearchAddSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 540, height: showingHandEntry ? 410 : 480)
+        .frame(width: 560, height: showingHandEntry ? 470 : 540)
         .onAppear {
             searchFocused = true
             if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -239,6 +283,75 @@ struct SearchAddSheet: View {
         }
     }
 
+    private var addOptionsBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Add as", selection: $addMode) {
+                ForEach(AddModeChoice.allCases) { choice in
+                    Text(choice.rawValue).tag(choice)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            HStack(spacing: 12) {
+                switch addMode {
+                case .queue:
+                    Text("Placement")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Picker("Placement", selection: $queuePlacement) {
+                        ForEach(QueuePlacement.allCases) { placement in
+                            Text(placement.displayName).tag(placement)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 220)
+                    Spacer()
+
+                case .startedToday:
+                    if showBookFormatPicker {
+                        Text(showingHandEntry ? "Format" : "Book format")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Picker("Format", selection: $bookFormat) {
+                            ForEach(AttemptFormat.standardBookFormats, id: \.self) { format in
+                                Text(format.displayName).tag(format)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: 250)
+                    } else {
+                        Text("Creates an open attempt dated today.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+
+                case .finishedOn:
+                    DatePicker("Date", selection: $finishedDate, displayedComponents: .date)
+                        .datePickerStyle(.compact)
+                        .labelsHidden()
+
+                    if showBookFormatPicker {
+                        Picker("Format", selection: $bookFormat) {
+                            ForEach(AttemptFormat.standardBookFormats, id: \.self) { format in
+                                Text(format.displayName).tag(format)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: 230)
+                    }
+                    Spacer()
+                }
+            }
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+    }
+
     private var handEntrySection: some View {
         Form {
             Picker("Type", selection: $handType) {
@@ -311,7 +424,7 @@ struct SearchAddSheet: View {
             if let existing = existingItem {
                 await model.applyMatch(candidate, to: existing)
             } else {
-                await model.addCandidate(candidate)
+                await model.addCandidate(candidate, action: selectedAddAction)
             }
             await MainActor.run {
                 isApplyingSelection = false

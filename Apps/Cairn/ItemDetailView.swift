@@ -2,12 +2,14 @@ import AppKit
 import SwiftUI
 import CairnLibrary
 import CairnModel
+import CairnQueue
 
 struct ItemDetailView: View {
     let model: AppModel
     let itemID: UUID
 
     @State private var selectedBookFormat: AttemptFormat = .paper
+    @State private var selectedQueuePlacement: QueuePlacement = .bottom
     @State private var showingProgressPopover = false
     @State private var showingSeasonPopover = false
     @State private var showingFinishPopover = false
@@ -125,6 +127,26 @@ struct ItemDetailView: View {
                         Label("Start", systemImage: "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
+                }
+            }
+
+            if item.canQueueAgain {
+                HStack(spacing: 12) {
+                    Picker("Queue placement", selection: $selectedQueuePlacement) {
+                        ForEach(QueuePlacement.allCases) { placement in
+                            Text(placement.displayName).tag(placement)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 220)
+
+                    Button {
+                        model.queueAgain(for: stored, placement: selectedQueuePlacement)
+                    } label: {
+                        Label("Queue again", systemImage: "text.badge.plus")
+                    }
+                    .buttonStyle(.bordered)
                 }
             }
 

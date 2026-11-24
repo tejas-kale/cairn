@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import CairnModel
 import CairnLibrary
+import CairnQueue
 import CairnMetadata
 
 enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
@@ -39,6 +40,12 @@ enum AddSheetMode: Identifiable, Hashable {
         case .lookUpAgain(let stored): "lookup-\(stored.id.uuidString)"
         }
     }
+}
+
+enum AddAction: Hashable {
+    case queue(QueuePlacement)
+    case startedToday(format: AttemptFormat?)
+    case finishedOn(date: CalendarDate, format: AttemptFormat?)
 }
 
 @Observable
@@ -82,7 +89,16 @@ final class AppModel {
     }
 
     var queuedItems: [StoredItem] {
-        snapshot.queuedItems
+        queuedEntries().map(\.element)
+    }
+
+    func queuedEntries(typeFilter: ItemType? = nil) -> [RankedQueueItem<StoredItem>] {
+        QueueEngine.orderedItems(
+            snapshot.items,
+            queueOrder: snapshot.queueOrder,
+            typeFilter: typeFilter,
+            item: \.item
+        )
     }
 
     var ignoredIDCount: Int {
@@ -255,7 +271,7 @@ final class AppModel {
         try await searchCoordinator.search(query: query, typeFilter: typeFilter)
     }
 
-    func addCandidate(_ candidate: LookupCandidate, queuePosition: QueuePosition = .bottom) async {
+    func addCandidate(_ candidate: LookupCandidate, action: AddAction = .queue(.bottom)) async {
         guard let libraryStore else {
             errorMessage = "The library is still opening."
             return
@@ -266,8 +282,12 @@ final class AppModel {
                 let cache = coverCache
                 Task { _ = try? await cache.data(for: coverURL) }
             }
-            let item = hydrated.makeItem(added: .today())
-            try libraryStore.addItem(ItemDocument(item: item, body: ""), queuePosition: queuePosition)
+            var item = hydrated.makeItem(added: .today())
+            try applyAddAction(action, to: &item)
+            try libraryStore.addItem(
+                ItemDocument(item: item, body: ""),
+                queuePosition: queuePosition(for: action)
+            )
             errorMessage = nil
             refresh()
         } catch {
@@ -296,7 +316,13 @@ final class AppModel {
         }
     }
 
-    func addItemByHand(type: ItemType, title: String, year: Int?, creator: String?) {
+    func addItemByHand(
+        type: ItemType,
+        title: String,
+        year: Int?,
+        creator: String?,
+        action: AddAction = .queue(.bottom)
+    ) {
         guard let libraryStore else {
             errorMessage = "The library is still opening."
             return
@@ -304,7 +330,7 @@ final class AppModel {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else { return }
         let cleanCreator = creator?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let item = Item(
+        var item = Item(
             type: type,
             title: cleanTitle,
             creator: cleanCreator?.isEmpty == true ? nil : cleanCreator,
@@ -312,11 +338,42 @@ final class AppModel {
             added: .today()
         )
         do {
-            try libraryStore.addItem(ItemDocument(item: item, body: ""))
+            try applyAddAction(action, to: &item)
+            try libraryStore.addItem(
+                ItemDocument(item: item, body: ""),
+                queuePosition: queuePosition(for: action)
+            )
             errorMessage = nil
             refresh()
         } catch {
             errorMessage = "Could not add item: \(error.localizedDescription)"
+        }
+    }
+
+    private func applyAddAction(_ action: AddAction, to item: inout Item) throws {
+        switch action {
+        case .queue:
+            break
+        case .startedToday(let format):
+            try item.startAttempt(on: .today(), format: format)
+        case .finishedOn(let date, let format):
+            if item.type.supportsBoundedRun && item.boundedRun != true {
+                item.boundedRun = true
+            }
+            try item.recordFinishedAttempt(on: .day(date), format: format)
+        }
+    }
+
+    private func queuePosition(for action: AddAction) -> QueuePosition {
+        switch action {
+        case .queue(let placement):
+            switch placement {
+            case .top: return .top
+            case .next: return .next
+            case .bottom: return .bottom
+            }
+        case .startedToday, .finishedOn:
+            return .bottom
         }
     }
 
@@ -438,6 +495,111 @@ final class AppModel {
     func setBoundedRun(_ bounded: Bool, for stored: StoredItem) {
         mutate(stored) { item in
             item.boundedRun = bounded
+        }
+    }
+
+    func queueAgain(for stored: StoredItem, placement: QueuePlacement) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        do {
+            let updated = try libraryStore.mutateItem(stored) { item in
+                try item.queueAgain()
+            }
+            if let index = snapshot.items.firstIndex(where: { $0.id == updated.id }) {
+                snapshot.items[index] = updated
+            }
+            let reconciled = QueueEngine.reconcile(
+                items: snapshot.items.map(\.item),
+                queueOrder: snapshot.queueOrder
+            )
+            let newOrder = QueueEngine.insert(updated.id, into: reconciled, at: placement)
+            try libraryStore.queueStore.save(newOrder)
+            snapshot.queueOrder = newOrder
+            errorMessage = nil
+            refresh()
+        } catch {
+            errorMessage = "Could not queue item again: \(error.localizedDescription)"
+        }
+    }
+
+    func moveQueueItems(
+        fromOffsets: IndexSet,
+        toOffset: Int,
+        visibleIDs: [UUID],
+        undoManager: UndoManager?
+    ) {
+        let previousOrder = QueueEngine.reconcile(
+            items: snapshot.items.map(\.item),
+            queueOrder: snapshot.queueOrder
+        )
+        let newOrder = QueueEngine.move(
+            fromOffsets: fromOffsets,
+            toOffset: toOffset,
+            in: previousOrder,
+            visibleIDs: visibleIDs
+        )
+        guard newOrder != previousOrder else { return }
+        applyQueueOrder(
+            newOrder,
+            previousOrder: previousOrder,
+            actionName: "Reorder Queue",
+            undoManager: undoManager
+        )
+    }
+
+    func moveQueueItem(
+        _ id: UUID,
+        to placement: QueuePlacement,
+        undoManager: UndoManager?
+    ) {
+        let previousOrder = QueueEngine.reconcile(
+            items: snapshot.items.map(\.item),
+            queueOrder: snapshot.queueOrder
+        )
+        let newOrder = QueueEngine.insert(id, into: previousOrder, at: placement)
+        guard newOrder != previousOrder else { return }
+        applyQueueOrder(
+            newOrder,
+            previousOrder: previousOrder,
+            actionName: "Move Queue Item",
+            undoManager: undoManager
+        )
+    }
+
+    private func applyQueueOrder(
+        _ targetOrder: [UUID],
+        previousOrder: [UUID],
+        actionName: String,
+        undoManager: UndoManager?
+    ) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        let reconciledTarget = QueueEngine.reconcile(
+            items: snapshot.items.map(\.item),
+            queueOrder: targetOrder
+        )
+        do {
+            try libraryStore.queueStore.save(reconciledTarget)
+            snapshot.queueOrder = reconciledTarget
+            errorMessage = nil
+
+            undoManager?.registerUndo(withTarget: self) { target in
+                MainActor.assumeIsolated {
+                    target.applyQueueOrder(
+                        previousOrder,
+                        previousOrder: reconciledTarget,
+                        actionName: actionName,
+                        undoManager: undoManager
+                    )
+                }
+            }
+            undoManager?.setActionName(actionName)
+        } catch {
+            errorMessage = "Could not update queue order: \(error.localizedDescription)"
         }
     }
 

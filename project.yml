@@ -29,6 +29,8 @@ targets:
       - package: CairnCore
         product: CairnLibrary
       - package: CairnCore
+        product: CairnQueue
+      - package: CairnCore
         product: CairnMetadata
       - package: CairnCore
         product: CairnLookback
