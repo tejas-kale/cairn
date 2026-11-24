@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+Cairn.xcodeproj/
+Config/Local.xcconfig
+.claude/
