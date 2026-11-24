@@ -1,10 +1,12 @@
 import AppKit
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 import CairnModel
 import CairnLibrary
 import CairnQueue
 import CairnMetadata
+import CairnImport
 
 enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case queue
@@ -48,6 +50,11 @@ enum AddAction: Hashable {
     case finishedOn(date: CalendarDate, format: AttemptFormat?)
 }
 
+struct ReviewListSheet: Identifiable, Hashable {
+    let url: URL
+    var id: String { url.path }
+}
+
 @Observable
 @MainActor
 final class AppModel {
@@ -64,10 +71,17 @@ final class AppModel {
     var nowPath: [UUID] = []
     var lookBackPath: [UUID] = []
     var activeAddSheet: AddSheetMode?
+    var activeReviewSheet: ReviewListSheet?
+
+    private(set) var isImporting = false
+    private(set) var importProgress: ImportProgress?
+    private(set) var lastImportReport: GoodreadsImportReport?
+    private(set) var pendingReviewLists: [(url: URL, list: ReviewList)] = []
 
     let rateLimiter: RateLimiter
     let coverCache: CoverCache
     let searchCoordinator: MetadataSearchCoordinator
+    private let openLibraryClient: OpenLibraryClient
     private let tmdbClient: TMDBClient?
 
     private let folderStore = LibraryFolderStore()
@@ -105,6 +119,10 @@ final class AppModel {
         snapshot.config.ignoredIDCount
     }
 
+    var pendingReviewRowCount: Int {
+        pendingReviewLists.reduce(0) { $0 + $1.list.pendingRows.count }
+    }
+
     var nowItems: [StoredItem] {
         snapshot.nowItems
     }
@@ -117,8 +135,10 @@ final class AppModel {
         let limiter = RateLimiter()
         self.rateLimiter = limiter
         self.coverCache = CoverCache(rateLimiter: limiter)
+        let olClient = OpenLibraryClient(rateLimiter: limiter)
+        self.openLibraryClient = olClient
         var sources: [any MetadataSource] = [
-            OpenLibraryClient(rateLimiter: limiter),
+            olClient,
             MusicBrainzClient(rateLimiter: limiter),
             PodcastClient(rateLimiter: limiter),
         ]
@@ -176,24 +196,26 @@ final class AppModel {
 
         Task { @MainActor in
             defer { opening = false }
-            let result: Result<(LibraryLocation, LibrarySnapshot), Error> = await Task.detached {
+            let result: Result<(LibraryLocation, LibrarySnapshot, [(url: URL, list: ReviewList)]), Error> = await Task.detached {
                 Result {
                     let loc = store.resolve()
                     let lib = LibraryStore(root: loc.url)
                     try lib.initializeIfNeeded()
                     let snap = try lib.loadAll()
-                    return (loc, snap)
+                    let pending = (try? ReviewListStore(libraryRoot: loc.url).loadPendingLists()) ?? []
+                    return (loc, snap, pending)
                 }
             }.value
 
             switch result {
             case .failure(let error):
                 errorMessage = "Could not open library: \(error.localizedDescription)"
-            case .success(let (loc, snap)):
+            case .success(let (loc, snap, pending)):
                 errorMessage = nil
                 phase = .ready(loc)
                 libraryStore = LibraryStore(root: loc.url)
                 snapshot = snap
+                pendingReviewLists = pending
                 startWatcher(at: loc)
                 Task { @MainActor [weak self] in
                     await self?.refreshStaleTMDBItems()
@@ -206,15 +228,20 @@ final class AppModel {
         guard let libraryStore else { return }
         reloadTask?.cancel()
         reloadTask = Task { @MainActor [weak self] in
-            let result: Result<LibrarySnapshot, Error> = await Task.detached {
-                Result { try libraryStore.loadAll() }
+            let result: Result<(LibrarySnapshot, [(url: URL, list: ReviewList)]), Error> = await Task.detached {
+                Result {
+                    let snap = try libraryStore.loadAll()
+                    let pending = (try? ReviewListStore(libraryRoot: libraryStore.root).loadPendingLists()) ?? []
+                    return (snap, pending)
+                }
             }.value
             guard let self, !Task.isCancelled else { return }
             switch result {
             case .failure(let error):
                 self.errorMessage = "Refresh failed: \(error.localizedDescription)"
-            case .success(let snap):
+            case .success(let (snap, pending)):
                 self.snapshot = snap
+                self.pendingReviewLists = pending
                 if self.errorMessage?.hasPrefix("Refresh failed:") == true {
                     self.errorMessage = nil
                 }
@@ -444,6 +471,171 @@ final class AppModel {
         } catch {
             errorMessage = "Could not clear ignored IDs: \(error.localizedDescription)"
         }
+    }
+
+    // MARK: - Goodreads Import & Review List
+
+    func promptAndImportGoodreadsCSV() {
+        guard !isImporting else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Import Goodreads Library CSV"
+        panel.message = "Choose a Goodreads library export (.csv) file."
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            await importGoodreadsCSV(from: url)
+        }
+    }
+
+    func importGoodreadsCSV(from url: URL) async {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        guard !isImporting else { return }
+
+        isImporting = true
+        importProgress = nil
+        errorMessage = nil
+
+        let importer = GoodreadsImporter(
+            libraryStore: libraryStore,
+            bookLookup: openLibraryClient
+        )
+
+        let onProgress: @Sendable (ImportProgress) -> Void = { [weak self] progress in
+            Task { @MainActor in
+                self?.importProgress = progress
+            }
+        }
+
+        let result: Result<GoodreadsImportReport, Error> = await Task.detached {
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let report = try await importer.importFile(at: url, onProgress: onProgress)
+                return .success(report)
+            } catch {
+                return .failure(error)
+            }
+        }.value
+
+        isImporting = false
+        importProgress = nil
+
+        switch result {
+        case .success(let report):
+            lastImportReport = report
+            let pending = (try? ReviewListStore(libraryRoot: libraryStore.root).loadPendingLists()) ?? []
+            pendingReviewLists = pending
+            refresh()
+
+            if let reviewURL = report.reviewListURL {
+                activeReviewSheet = ReviewListSheet(url: reviewURL)
+            }
+        case .failure(let error):
+            errorMessage = "Goodreads import failed: \(error.localizedDescription)"
+        }
+    }
+
+    func openPendingReviewList(at url: URL? = nil) {
+        if let url {
+            activeReviewSheet = ReviewListSheet(url: url)
+        } else if let first = pendingReviewLists.first {
+            activeReviewSheet = ReviewListSheet(url: first.url)
+        }
+    }
+
+    func searchBooksForImportReview(query: String) async throws -> [LookupCandidate] {
+        try await openLibraryClient.search(query: query)
+    }
+
+    func resolveReviewRowWithMatch(
+        _ row: ReviewRow,
+        candidate: LookupCandidate,
+        in reviewListURL: URL
+    ) async {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        let importer = GoodreadsImporter(
+            libraryStore: libraryStore,
+            bookLookup: openLibraryClient
+        )
+        do {
+            let stored = try await importer.resolveRowWithMatch(row, candidate: candidate, in: reviewListURL)
+            if let coverURL = candidate.coverURL {
+                let cache = coverCache
+                Task { _ = try? await cache.data(for: coverURL) }
+            }
+            _ = stored
+            reloadPendingReviewLists(root: libraryStore.root)
+            errorMessage = nil
+            refresh()
+        } catch {
+            errorMessage = "Could not resolve review item: \(error.localizedDescription)"
+        }
+    }
+
+    func resolveReviewRowByHand(
+        _ row: ReviewRow,
+        title: String,
+        creator: String?,
+        year: Int?,
+        pages: Int?,
+        in reviewListURL: URL
+    ) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        let importer = GoodreadsImporter(
+            libraryStore: libraryStore,
+            bookLookup: openLibraryClient
+        )
+        do {
+            _ = try importer.resolveRowByHand(
+                row,
+                title: title,
+                creator: creator,
+                year: year,
+                pages: pages,
+                in: reviewListURL
+            )
+            reloadPendingReviewLists(root: libraryStore.root)
+            errorMessage = nil
+            refresh()
+        } catch {
+            errorMessage = "Could not add item by hand: \(error.localizedDescription)"
+        }
+    }
+
+    func skipReviewRow(_ row: ReviewRow, in reviewListURL: URL) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        let importer = GoodreadsImporter(
+            libraryStore: libraryStore,
+            bookLookup: openLibraryClient
+        )
+        do {
+            _ = try importer.skipRow(row, in: reviewListURL)
+            reloadPendingReviewLists(root: libraryStore.root)
+            errorMessage = nil
+            refresh()
+        } catch {
+            errorMessage = "Could not skip review item: \(error.localizedDescription)"
+        }
+    }
+
+    private func reloadPendingReviewLists(root: URL) {
+        pendingReviewLists = (try? ReviewListStore(libraryRoot: root).loadPendingLists()) ?? []
     }
 
     func startAttempt(

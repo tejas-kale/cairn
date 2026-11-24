@@ -37,6 +37,9 @@ struct RootView: View {
         .sheet(item: $model.activeAddSheet) { mode in
             SearchAddSheet(model: model, mode: mode)
         }
+        .sheet(item: $model.activeReviewSheet) { sheet in
+            ImportReviewView(model: model, initialURL: sheet.url)
+        }
     }
 
     @ViewBuilder

@@ -1,4 +1,5 @@
 import SwiftUI
+import CairnImport
 
 struct SettingsView: View {
     let model: AppModel
@@ -6,6 +7,46 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
+                LabeledContent("Goodreads") {
+                    HStack(spacing: 12) {
+                        if model.isImporting {
+                            ProgressView()
+                                .controlSize(.small)
+                            if let progress = model.importProgress {
+                                Text("\(progress.processed)/\(progress.total)")
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Button("Import Goodreads CSV…") {
+                            model.promptAndImportGoodreadsCSV()
+                        }
+                        .disabled(model.phase == .opening || model.isImporting)
+                    }
+                }
+
+                if let report = model.lastImportReport {
+                    LabeledContent("Last import") {
+                        Text("\(report.addedCount) added, \(report.updatedCount) updated, \(report.reviewCount) for review")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if !model.pendingReviewLists.isEmpty {
+                    LabeledContent("Review list") {
+                        HStack(spacing: 12) {
+                            Text("\(model.pendingReviewRowCount) pending")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                            Button("Open Review List…") {
+                                model.openPendingReviewList()
+                            }
+                        }
+                    }
+                }
+
                 LabeledContent("Ignored IDs") {
                     HStack(spacing: 12) {
                         Text("\(model.ignoredIDCount)")
@@ -20,13 +61,13 @@ struct SettingsView: View {
             } header: {
                 Text("Imports & Ignored IDs")
             } footer: {
-                Text("Deleted items' external IDs are stored in Cairn.yaml so re-imports skip them.")
+                Text("Re-running an import adds only new items and attempts. Deleted items' external IDs are stored in Cairn.yaml so re-imports skip them.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440)
+        .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
