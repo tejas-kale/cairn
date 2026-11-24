@@ -454,7 +454,7 @@ final class AppModel {
         lessonsCount: Int?,
         action: AddAction = .queue(.bottom)
     ) async {
-        let candidate = LookupCandidate.course(
+        let candidate = MatchCandidate.course(
             url: url,
             title: title,
             imageURL: imageURL,
@@ -463,7 +463,7 @@ final class AppModel {
         await addCandidate(candidate, action: action)
     }
 
-    func addCandidate(_ candidate: LookupCandidate, action: AddAction = .queue(.bottom)) async {
+    func addCandidate(_ candidate: MatchCandidate, action: AddAction = .queue(.bottom)) async {
         guard let libraryStore = openLibraryStore() else { return }
         do {
             let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
@@ -481,7 +481,7 @@ final class AppModel {
         }
     }
 
-    func applyMatch(_ candidate: LookupCandidate, to existing: StoredItem) async {
+    func applyMatch(_ candidate: MatchCandidate, to existing: StoredItem) async {
         guard let libraryStore = openLibraryStore() else { return }
         do {
             let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
@@ -859,12 +859,12 @@ final class AppModel {
         }
     }
 
-    func searchBooksForImportReview(query: String) async throws -> [LookupCandidate] {
+    func searchBooksForImportReview(query: String) async throws -> [MatchCandidate] {
         try await openLibraryClient.search(query: query)
     }
 
     /// Searches the metadata source that fits the review list: Open Library for Goodreads, TMDB for IMDb.
-    func searchForImportReview(query: String, in reviewListURL: URL) async throws -> [LookupCandidate] {
+    func searchForImportReview(query: String, in reviewListURL: URL) async throws -> [MatchCandidate] {
         if reviewService(for: reviewListURL) == IMDbImporter.serviceName {
             return try await tmdbClient?.search(query: query) ?? []
         }
@@ -873,7 +873,7 @@ final class AppModel {
 
     func resolveReviewRowWithMatch(
         _ row: ReviewRow,
-        candidate: LookupCandidate,
+        candidate: MatchCandidate,
         in reviewListURL: URL
     ) async {
         guard let libraryStore = openLibraryStore() else { return }

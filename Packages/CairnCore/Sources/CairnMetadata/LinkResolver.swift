@@ -3,8 +3,8 @@ import CairnModel
 
 /// Result of resolving a pasted or shared HTTP(S) URL (spec §6).
 public enum LinkResolution: Hashable, Sendable {
-    case directWork(LookupCandidate)
-    case candidates([LookupCandidate])
+    case directWork(MatchCandidate)
+    case candidates([MatchCandidate])
     case sendToDeepwell(url: URL, title: String?, imageURL: URL?, siteName: String)
     case unknownLink(url: URL, title: String?, imageURL: URL?, description: String?)
 }
@@ -218,7 +218,7 @@ public struct LinkResolver: Sendable {
             return .candidates(results)
         }
 
-        return .directWork(LookupCandidate(
+        return .directWork(MatchCandidate(
             type: .book,
             title: title,
             creator: author,
@@ -253,7 +253,7 @@ public struct LinkResolver: Sendable {
             return .candidates(results)
         }
 
-        return .directWork(LookupCandidate(
+        return .directWork(MatchCandidate(
             type: .album,
             title: title,
             creator: artist,

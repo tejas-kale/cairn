@@ -4,7 +4,7 @@ import CairnModel
 
 final class MetadataSearchCoordinatorTests: XCTestCase {
     func testCoordinatorRoutesByTypeFilterAndHydratesStubCandidates() async throws {
-        let stub = LookupCandidate(
+        let stub = MatchCandidate(
             type: .film,
             title: "Dune",
             year: 2021,
@@ -12,7 +12,7 @@ final class MetadataSearchCoordinatorTests: XCTestCase {
             matchSource: "tmdb",
             needsLookup: true
         )
-        let hydrated = LookupCandidate(
+        let hydrated = MatchCandidate(
             type: .film,
             title: "Dune",
             creator: "Denis Villeneuve",
@@ -28,7 +28,7 @@ final class MetadataSearchCoordinatorTests: XCTestCase {
             id: "open_library",
             supportedTypes: [.book],
             searchResults: [
-                LookupCandidate(type: .book, title: "Dune", creator: "Frank Herbert", matchSource: "open_library")
+                MatchCandidate(type: .book, title: "Dune", creator: "Frank Herbert", matchSource: "open_library")
             ]
         )
         let filmSource = StubMetadataSource(
@@ -82,7 +82,7 @@ final class MetadataSearchCoordinatorTests: XCTestCase {
         )
         XCTAssertFalse(handEntered.hasMatch)
 
-        let candidate = LookupCandidate(
+        let candidate = MatchCandidate(
             type: .book,
             title: "Dune",
             creator: "Frank Herbert",
@@ -201,14 +201,14 @@ private struct StubMetadataSource: MetadataSource {
     let id: String
     var displayName: String { id }
     let supportedTypes: Set<ItemType>
-    let searchResults: [LookupCandidate]
-    var lookupResult: LookupCandidate? = nil
+    let searchResults: [MatchCandidate]
+    var lookupResult: MatchCandidate? = nil
 
-    func search(query: String) async throws -> [LookupCandidate] {
+    func search(query: String) async throws -> [MatchCandidate] {
         searchResults
     }
 
-    func lookup(id: String) async throws -> LookupCandidate? {
+    func lookup(id: String) async throws -> MatchCandidate? {
         lookupResult
     }
 }

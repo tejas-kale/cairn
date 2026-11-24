@@ -1,8 +1,8 @@
 import Foundation
 import CairnModel
 
-/// A candidate work returned by a metadata source search or lookup.
-public struct LookupCandidate: Identifiable, Hashable, Sendable {
+/// A work a metadata source offers as an item's match (GLOSSARY.md: Match), from a search or lookup.
+public struct MatchCandidate: Identifiable, Hashable, Sendable {
     public var type: ItemType
     public var title: String
     public var creator: String?
@@ -106,8 +106,8 @@ public struct LookupCandidate: Identifiable, Hashable, Sendable {
 
 /// Outcome of resolving a user query against one or more metadata sources.
 public enum MetadataSearchResult: Hashable, Sendable {
-    case candidates([LookupCandidate])
-    case directMatch(LookupCandidate)
+    case candidates([MatchCandidate])
+    case directMatch(MatchCandidate)
 }
 
 /// Pluggable metadata provider for one or more `ItemType`s (Open Library, TMDB, MusicBrainz, Podcasts).
@@ -116,9 +116,9 @@ public protocol MetadataSource: Sendable {
     var displayName: String { get }
     var supportedTypes: Set<ItemType> { get }
 
-    func search(query: String) async throws -> [LookupCandidate]
-    func lookup(id: String) async throws -> LookupCandidate?
-    func lookup(candidate: LookupCandidate) async throws -> LookupCandidate?
+    func search(query: String) async throws -> [MatchCandidate]
+    func lookup(id: String) async throws -> MatchCandidate?
+    func lookup(candidate: MatchCandidate) async throws -> MatchCandidate?
     func resolve(query: String) async throws -> MetadataSearchResult
 }
 
@@ -127,7 +127,7 @@ extension MetadataSource {
         .candidates(try await search(query: query))
     }
 
-    public func lookup(candidate: LookupCandidate) async throws -> LookupCandidate? {
+    public func lookup(candidate: MatchCandidate) async throws -> MatchCandidate? {
         for key in candidate.ids.keys.sorted() {
             if let value = candidate.ids[key],
                let hydrated = try await lookup(id: value) {
@@ -158,7 +158,7 @@ public actor MetadataSearchCoordinator {
         }
         guard !activeSources.isEmpty else { return .candidates([]) }
 
-        var allCandidates: [LookupCandidate] = []
+        var allCandidates: [MatchCandidate] = []
         var firstError: Error?
 
         for source in activeSources {
@@ -191,7 +191,7 @@ public actor MetadataSearchCoordinator {
     }
 
     /// Calls `lookup(candidate:)` on the candidate's `matchSource` when `needsLookup` is `true`.
-    public func hydrateIfNeeded(_ candidate: LookupCandidate) async throws -> LookupCandidate {
+    public func hydrateIfNeeded(_ candidate: MatchCandidate) async throws -> MatchCandidate {
         guard candidate.needsLookup else { return candidate }
         guard let source = sources.first(where: { $0.id == candidate.matchSource }) else {
             return candidate

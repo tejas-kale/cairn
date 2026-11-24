@@ -21,7 +21,7 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         self.userAgent = userAgent
     }
 
-    public func search(query: String) async throws -> [LookupCandidate] {
+    public func search(query: String) async throws -> [MatchCandidate] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
@@ -39,7 +39,7 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         return response.releaseGroups.compactMap { makeCandidate(from: $0) }
     }
 
-    public func lookup(id rawID: String) async throws -> LookupCandidate? {
+    public func lookup(id rawID: String) async throws -> MatchCandidate? {
         if let kind = Self.extractLookupTarget(from: rawID) {
             switch kind {
             case .releaseGroup(let mbid):
@@ -76,7 +76,7 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         return .candidates(try await search(query: trimmed))
     }
 
-    private func lookupRelease(mbid: String) async throws -> LookupCandidate? {
+    private func lookupRelease(mbid: String) async throws -> MatchCandidate? {
         guard let url = URL(string: "https://musicbrainz.org/ws/2/release/\(mbid)?inc=release-groups+artists&fmt=json") else {
             throw MetadataError.invalidURL(mbid)
         }
@@ -104,7 +104,7 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
               !title.isEmpty else {
             return nil
         }
-        return LookupCandidate(
+        return MatchCandidate(
             type: .album,
             title: title,
             creator: Self.formatArtistCredit(release.artistCredit),
@@ -207,7 +207,7 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         }
     }
 
-    private func makeCandidate(from doc: ReleaseGroupDoc) -> LookupCandidate? {
+    private func makeCandidate(from doc: ReleaseGroupDoc) -> MatchCandidate? {
         guard let mbid = doc.id?.trimmingCharacters(in: .whitespacesAndNewlines),
               !mbid.isEmpty,
               let title = doc.title?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -215,7 +215,7 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
             return nil
         }
 
-        return LookupCandidate(
+        return MatchCandidate(
             type: .album,
             title: title,
             creator: Self.formatArtistCredit(doc.artistCredit),

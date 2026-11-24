@@ -24,7 +24,7 @@ public struct TMDBClient: MetadataSource, Sendable {
         self.today = today
     }
 
-    public func search(query: String) async throws -> [LookupCandidate] {
+    public func search(query: String) async throws -> [MatchCandidate] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !apiKey.isEmpty else { return [] }
 
@@ -48,7 +48,7 @@ public struct TMDBClient: MetadataSource, Sendable {
         guard !trimmed.isEmpty, !apiKey.isEmpty else { return .candidates([]) }
 
         if let (kind, numericID) = Self.parseTypedID(trimmed) {
-            let candidate: LookupCandidate? = switch kind {
+            let candidate: MatchCandidate? = switch kind {
             case .film: try await lookupMovie(tmdbID: numericID)
             case .series: try await lookupSeries(tmdbID: numericID)
             }
@@ -65,7 +65,7 @@ public struct TMDBClient: MetadataSource, Sendable {
         return .candidates(try await search(query: trimmed))
     }
 
-    public func lookup(id rawID: String) async throws -> LookupCandidate? {
+    public func lookup(id rawID: String) async throws -> MatchCandidate? {
         let trimmed = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !apiKey.isEmpty else { return nil }
 
@@ -92,7 +92,7 @@ public struct TMDBClient: MetadataSource, Sendable {
         return nil
     }
 
-    public func lookup(id rawID: String, type: ItemType) async throws -> LookupCandidate? {
+    public func lookup(id rawID: String, type: ItemType) async throws -> MatchCandidate? {
         let trimmed = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !apiKey.isEmpty else { return nil }
 
@@ -119,7 +119,7 @@ public struct TMDBClient: MetadataSource, Sendable {
         return try await lookup(id: trimmed)
     }
 
-    public func lookup(candidate: LookupCandidate) async throws -> LookupCandidate? {
+    public func lookup(candidate: MatchCandidate) async throws -> MatchCandidate? {
         if let tmdbID = candidate.ids["tmdb"] {
             return try await lookup(id: tmdbID, type: candidate.type)
         }
@@ -133,7 +133,7 @@ public struct TMDBClient: MetadataSource, Sendable {
     }
 
     /// Fetches full details for a TMDB film (`/3/movie/<id>?append_to_response=external_ids,credits`).
-    public func lookupMovie(tmdbID: Int) async throws -> LookupCandidate? {
+    public func lookupMovie(tmdbID: Int) async throws -> MatchCandidate? {
         guard !apiKey.isEmpty else { return nil }
         var components = URLComponents(string: "https://api.themoviedb.org/3/movie/\(tmdbID)")!
         components.queryItems = [
@@ -151,7 +151,7 @@ public struct TMDBClient: MetadataSource, Sendable {
     }
 
     /// Fetches full details for a TMDB series (`/3/tv/<id>?append_to_response=external_ids`).
-    public func lookupSeries(tmdbID: Int) async throws -> LookupCandidate? {
+    public func lookupSeries(tmdbID: Int) async throws -> MatchCandidate? {
         guard !apiKey.isEmpty else { return nil }
         var components = URLComponents(string: "https://api.themoviedb.org/3/tv/\(tmdbID)")!
         components.queryItems = [
@@ -169,7 +169,7 @@ public struct TMDBClient: MetadataSource, Sendable {
     }
 
     /// Resolves an IMDb `tconst` (film, series, or episode -> parent series) via `/3/find/<tconst>?external_source=imdb_id`.
-    public func findByIMDbID(_ tconst: String) async throws -> LookupCandidate? {
+    public func findByIMDbID(_ tconst: String) async throws -> MatchCandidate? {
         let trimmed = tconst.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !apiKey.isEmpty else { return nil }
 
@@ -305,7 +305,7 @@ public struct TMDBClient: MetadataSource, Sendable {
         let tv_season_results: [ShowChildResult]?
     }
 
-    private func makeMovieCandidate(from movie: MovieDetailResponse) -> LookupCandidate? {
+    private func makeMovieCandidate(from movie: MovieDetailResponse) -> MatchCandidate? {
         guard let title = nonEmpty(movie.title) ?? nonEmpty(movie.original_title) else {
             return nil
         }
@@ -322,7 +322,7 @@ public struct TMDBClient: MetadataSource, Sendable {
             minutes > 0 ? ItemLength(value: minutes, unit: .minutes) : nil
         }
 
-        return LookupCandidate(
+        return MatchCandidate(
             type: .film,
             title: title,
             creator: directors.isEmpty ? nil : directors.joined(separator: ", "),
@@ -337,7 +337,7 @@ public struct TMDBClient: MetadataSource, Sendable {
         )
     }
 
-    private func makeSeriesCandidate(from tv: TVDetailResponse) -> LookupCandidate? {
+    private func makeSeriesCandidate(from tv: TVDetailResponse) -> MatchCandidate? {
         guard let title = nonEmpty(tv.name) ?? nonEmpty(tv.original_name) else {
             return nil
         }
@@ -366,7 +366,7 @@ public struct TMDBClient: MetadataSource, Sendable {
             return nil
         }()
 
-        return LookupCandidate(
+        return MatchCandidate(
             type: .series,
             title: title,
             creator: creators.isEmpty ? nil : creators.joined(separator: ", "),
@@ -441,13 +441,13 @@ public struct TMDBClient: MetadataSource, Sendable {
         return nil
     }
 
-    private func makeSearchCandidate(from item: MultiSearchResult) -> LookupCandidate? {
+    private func makeSearchCandidate(from item: MultiSearchResult) -> MatchCandidate? {
         switch item.media_type {
         case "movie":
             guard let title = nonEmpty(item.title) ?? nonEmpty(item.original_title) else {
                 return nil
             }
-            return LookupCandidate(
+            return MatchCandidate(
                 type: .film,
                 title: title,
                 year: Self.extractYear(from: item.release_date),
@@ -461,7 +461,7 @@ public struct TMDBClient: MetadataSource, Sendable {
             guard let title = nonEmpty(item.name) ?? nonEmpty(item.original_name) else {
                 return nil
             }
-            return LookupCandidate(
+            return MatchCandidate(
                 type: .series,
                 title: title,
                 year: Self.extractYear(from: item.first_air_date),

@@ -197,7 +197,7 @@ public struct GoodreadsImporter: Sendable {
     @discardableResult
     public func resolveRowWithMatch(
         _ row: ReviewRow,
-        candidate: LookupCandidate,
+        candidate: MatchCandidate,
         in reviewListURL: URL
     ) async throws -> StoredItem {
         let hydrated = candidate.needsLookup
@@ -496,8 +496,8 @@ public struct GoodreadsImporter: Sendable {
     // MARK: - Open Library Lookup
 
     private enum LookupResolution {
-        case certain(LookupCandidate)
-        case review([LookupCandidate])
+        case certain(MatchCandidate)
+        case review([MatchCandidate])
     }
 
     private func lookupMatch(for row: ParsedRow) async throws -> LookupResolution {
@@ -547,7 +547,7 @@ public struct GoodreadsImporter: Sendable {
     }
 
     private func isExactTitleAuthorMatch(
-        candidate: LookupCandidate,
+        candidate: MatchCandidate,
         csvTitle: String,
         csvAuthor: String?
     ) -> Bool {
@@ -579,9 +579,9 @@ public struct GoodreadsImporter: Sendable {
         return !csvTokens.isEmpty && csvTokens.isSubset(of: candTokens)
     }
 
-    private func deduplicateCandidates(_ candidates: [LookupCandidate]) -> [LookupCandidate] {
+    private func deduplicateCandidates(_ candidates: [MatchCandidate]) -> [MatchCandidate] {
         var seenWorks = Set<String>()
-        var result: [LookupCandidate] = []
+        var result: [MatchCandidate] = []
         for candidate in candidates {
             if let workID = candidate.ids["open_library"], !workID.isEmpty {
                 if seenWorks.insert(workID).inserted {
@@ -619,7 +619,7 @@ public struct GoodreadsImporter: Sendable {
 
     // MARK: - Item Creation & Re-import Merging
 
-    private func createAndStoreItem(from row: ParsedRow, candidate: LookupCandidate) throws -> StoredItem {
+    private func createAndStoreItem(from row: ParsedRow, candidate: MatchCandidate) throws -> StoredItem {
         var item = candidate.makeItem(added: row.dateAdded)
         if item.year == nil {
             item.year = row.year

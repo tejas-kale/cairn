@@ -240,14 +240,14 @@ final class TMDBClientTests: XCTestCase {
         )
         let coordinator = MetadataSearchCoordinator(sources: [client])
 
-        let tvStub = LookupCandidate(type: .series, title: "Ironside", ids: ["tmdb": "100"], matchSource: "tmdb", needsLookup: true)
+        let tvStub = MatchCandidate(type: .series, title: "Ironside", ids: ["tmdb": "100"], matchSource: "tmdb", needsLookup: true)
         let hydratedTV = try await coordinator.hydrateIfNeeded(tvStub)
         XCTAssertEqual(hydratedTV.type, .series)
         XCTAssertEqual(hydratedTV.title, "Ironside")
         XCTAssertEqual(hydratedTV.length, ItemLength(value: 199, unit: .episodes))
         XCTAssertEqual(mock.recordedRequests.last?.url?.path, "/3/tv/100")
 
-        let movieStub = LookupCandidate(type: .film, title: "Lock, Stock", ids: ["tmdb": "100"], matchSource: "tmdb", needsLookup: true)
+        let movieStub = MatchCandidate(type: .film, title: "Lock, Stock", ids: ["tmdb": "100"], matchSource: "tmdb", needsLookup: true)
         let hydratedMovie = try await coordinator.hydrateIfNeeded(movieStub)
         XCTAssertEqual(hydratedMovie.type, .film)
         XCTAssertEqual(hydratedMovie.creator, "Guy Ritchie")
@@ -401,7 +401,7 @@ final class TMDBClientTests: XCTestCase {
             extraFrontmatter: ["custom: keep"]
         )
 
-        let fresh = LookupCandidate(
+        let fresh = MatchCandidate(
             type: .series,
             title: "Game of Thrones",
             creator: "David Benioff, D. B. Weiss",

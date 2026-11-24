@@ -388,7 +388,7 @@ final class IMDbImporterTests: XCTestCase {
 
         // 1. Resolve tt9000001 with TMDB search candidate (needsLookup: true -> hydrates via /3/movie/9001)
         let row1 = try XCTUnwrap(list.rows.first { $0.rowKey == "tt9000001" })
-        let stubCandidate = LookupCandidate(
+        let stubCandidate = MatchCandidate(
             type: .film,
             title: "Obscure Indie Film",
             year: 2021,

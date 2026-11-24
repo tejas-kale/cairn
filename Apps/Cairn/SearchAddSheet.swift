@@ -12,7 +12,7 @@ struct SearchAddSheet: View {
     let mode: AddSheetMode
 
     @State private var query: String
-    @State private var candidates: [LookupCandidate] = []
+    @State private var candidates: [MatchCandidate] = []
     @State private var linkResolution: LinkResolution?
     @State private var isSearching = false
     @State private var hasSearched = false
@@ -451,7 +451,7 @@ struct SearchAddSheet: View {
         }
     }
 
-    private func selectCandidate(_ candidate: LookupCandidate) {
+    private func selectCandidate(_ candidate: MatchCandidate) {
         guard !isApplyingSelection else { return }
         isApplyingSelection = true
         searchTask?.cancel()

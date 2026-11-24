@@ -168,10 +168,10 @@ public struct IMDbImporter: Sendable {
         report.skippedCount += unreadableRows
 
         // Resolve every title to an existing item, a new item from TMDB, or the review list.
-        var targets: [String: (existingID: UUID?, candidate: LookupCandidate?, records: [TitleRecord])] = [:]
+        var targets: [String: (existingID: UUID?, candidate: MatchCandidate?, records: [TitleRecord])] = [:]
         var targetOrder: [String] = []
         var pendingReviewRows: [ReviewRow] = []
-        var lookupCache: [String: LookupCandidate?] = [:]
+        var lookupCache: [String: MatchCandidate?] = [:]
 
         for (index, record) in records.enumerated() {
             try Task.checkCancellation()
@@ -189,7 +189,7 @@ public struct IMDbImporter: Sendable {
                 continue
             }
 
-            let candidate: LookupCandidate?
+            let candidate: MatchCandidate?
             if let cached = lookupCache[record.tconst] {
                 candidate = cached
             } else {
@@ -268,7 +268,7 @@ public struct IMDbImporter: Sendable {
     @discardableResult
     public func resolveRowWithMatch(
         _ row: ReviewRow,
-        candidate: LookupCandidate,
+        candidate: MatchCandidate,
         in reviewListURL: URL
     ) async throws -> StoredItem {
         var hydrated = candidate
@@ -514,7 +514,7 @@ public struct IMDbImporter: Sendable {
 
     // MARK: - Matching & Merging
 
-    private func findOnTMDB(_ tconst: String) async throws -> LookupCandidate? {
+    private func findOnTMDB(_ tconst: String) async throws -> MatchCandidate? {
         guard let tmdbClient else { return nil }
         do {
             return try await tmdbClient.findByIMDbID(tconst)
@@ -530,8 +530,8 @@ public struct IMDbImporter: Sendable {
         _ record: TitleRecord,
         toTarget key: String,
         existingID: UUID?,
-        candidate: LookupCandidate?,
-        targets: inout [String: (existingID: UUID?, candidate: LookupCandidate?, records: [TitleRecord])],
+        candidate: MatchCandidate?,
+        targets: inout [String: (existingID: UUID?, candidate: MatchCandidate?, records: [TitleRecord])],
         order: inout [String]
     ) {
         if targets[key] == nil {
@@ -541,7 +541,7 @@ public struct IMDbImporter: Sendable {
         targets[key]?.records.append(record)
     }
 
-    private static func findExisting(for candidate: LookupCandidate, in items: [StoredItem]) -> StoredItem? {
+    private static func findExisting(for candidate: MatchCandidate, in items: [StoredItem]) -> StoredItem? {
         // TMDB numbers films and series separately, so a TMDB id only matches within one type.
         if let tmdb = candidate.ids["tmdb"], !tmdb.isEmpty,
            let found = items.first(where: { $0.item.type == candidate.type && $0.item.ids["tmdb"] == tmdb }) {
@@ -560,7 +560,7 @@ public struct IMDbImporter: Sendable {
         }
     }
 
-    static func makeNewItem(from candidate: LookupCandidate, state: TargetState, importDate: CalendarDate) -> Item {
+    static func makeNewItem(from candidate: MatchCandidate, state: TargetState, importDate: CalendarDate) -> Item {
         var item = candidate.makeItem(
             added: state.watchlistAdded ?? importDate,
             queued: state.isOnWatchlist
