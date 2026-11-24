@@ -25,15 +25,16 @@ public struct QueueStore: Sendable {
     }
 
     public func append(_ id: UUID, atTop: Bool = false, fileManager fm: FileManager = .default) throws {
+        try insert(id, at: atTop ? 0 : .max, fileManager: fm)
+    }
+
+    public func insert(_ id: UUID, at index: Int, fileManager fm: FileManager = .default) throws {
         try ensureExists(fileManager: fm)
         try CoordinatedFile.update(fileURL) { current in
             var ids = try QueueCodec.decode(current)
             ids.removeAll { $0 == id }
-            if atTop {
-                ids.insert(id, at: 0)
-            } else {
-                ids.append(id)
-            }
+            let clamped = min(max(0, index), ids.count)
+            ids.insert(id, at: clamped)
             return QueueCodec.encode(ids)
         }
     }

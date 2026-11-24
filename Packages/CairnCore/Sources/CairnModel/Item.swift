@@ -499,12 +499,49 @@ public struct Item: Hashable, Sendable {
         openAttemptIndex == nil
     }
 
+    /// Whether this item is done or dropped and can be placed back into the queue (spec §3, §6).
+    public var canQueueAgain: Bool {
+        status == .done || status == .dropped
+    }
+
     /// Whether this item can be marked finished (ongoing series/podcasts require `boundedRun == true`, spec §3).
     public var canFinish: Bool {
         if type.supportsBoundedRun {
             return boundedRun == true
         }
         return true
+    }
+
+    /// Marks a done or dropped item as queued again without starting an attempt (spec §3, §6).
+    public mutating func queueAgain() throws {
+        guard openAttemptIndex == nil else {
+            throw AttemptError.attemptAlreadyOpen
+        }
+        queued = true
+    }
+
+    /// Records an already-finished attempt directly (used when adding an item as "Finished on…", spec §6).
+    public mutating func recordFinishedAttempt(
+        on endDate: FuzzyDate,
+        start: FuzzyDate = .unknown,
+        format: AttemptFormat? = nil,
+        origin: Origin = .cairn
+    ) throws {
+        guard openAttemptIndex == nil else {
+            throw AttemptError.attemptAlreadyOpen
+        }
+        guard canFinish else {
+            throw AttemptError.cannotFinishUnboundedRun
+        }
+        queued = false
+        let resolvedFormat = type == .book ? format : nil
+        attempts.append(Attempt(
+            start: start,
+            end: endDate,
+            outcome: .finished,
+            format: resolvedFormat,
+            origin: origin
+        ))
     }
 
     /// Starts a new open attempt dated `date`, clearing `queued` (spec §3).

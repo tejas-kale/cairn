@@ -223,4 +223,51 @@ final class AttemptLifecycleTests: XCTestCase {
         XCTAssertEqual(series.attempts[0].progress, .seasonEpisode(season: 3, episode: 7))
         XCTAssertEqual(series.completions, [])
     }
+
+    func testQueueAgainOnDoneOrDroppedItemSetsQueuedAndRejectsOpenAttempt() throws {
+        let prior = Attempt(start: .unknown, end: .day(today), outcome: .finished, format: .paper, origin: .cairn)
+        var doneBook = Item(type: .book, title: "Dune", added: today, attempts: [prior])
+        XCTAssertEqual(doneBook.status, .done)
+        XCTAssertTrue(doneBook.canQueueAgain)
+
+        try doneBook.queueAgain()
+        XCTAssertTrue(doneBook.queued)
+        XCTAssertEqual(doneBook.status, .queued)
+        XCTAssertEqual(doneBook.attempts.count, 1)
+
+        var droppedFilm = Item(
+            type: .film,
+            title: "Heat",
+            added: today,
+            attempts: [Attempt(start: .day(today), end: .day(today), outcome: .dropped)]
+        )
+        XCTAssertTrue(droppedFilm.canQueueAgain)
+        try droppedFilm.queueAgain()
+        XCTAssertEqual(droppedFilm.status, .queued)
+
+        var activeBook = Item(type: .book, title: "Active", added: today)
+        try activeBook.startAttempt(on: today, format: .ebook)
+        XCTAssertFalse(activeBook.canQueueAgain)
+        XCTAssertThrowsError(try activeBook.queueAgain()) { error in
+            XCTAssertEqual(error as? AttemptError, .attemptAlreadyOpen)
+        }
+    }
+
+    func testRecordFinishedAttemptAddsCompletedAttemptWithoutQueuedFlag() throws {
+        let finishDate = CalendarDate(year: 2026, month: 11, day: 20)
+        var book = Item(type: .book, title: "Dune", added: today, queued: true)
+        try book.recordFinishedAttempt(on: .day(finishDate), format: .audiobook)
+
+        XCTAssertFalse(book.queued)
+        XCTAssertEqual(book.status, .done)
+        XCTAssertEqual(book.attempts, [
+            Attempt(
+                start: .unknown,
+                end: .day(finishDate),
+                outcome: .finished,
+                format: .audiobook,
+                origin: .cairn
+            ),
+        ])
+    }
 }

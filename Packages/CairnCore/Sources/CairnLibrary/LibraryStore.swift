@@ -3,6 +3,7 @@ import CairnModel
 
 public enum QueuePosition: Sendable {
     case top
+    case next
     case bottom
 }
 
@@ -120,7 +121,14 @@ public struct LibraryStore: Sendable {
         try CoordinatedFile.write(FrontmatterCodec.encode(document), to: url)
 
         if document.item.status == .queued {
-            try queueStore.append(document.item.id, atTop: queuePosition == .top, fileManager: fm)
+            switch queuePosition {
+            case .top:
+                try queueStore.append(document.item.id, atTop: true, fileManager: fm)
+            case .next:
+                try queueStore.insert(document.item.id, at: 1, fileManager: fm)
+            case .bottom:
+                try queueStore.append(document.item.id, atTop: false, fileManager: fm)
+            }
         }
 
         let relPath = "\(document.item.type.folderName)/\(fileName)"

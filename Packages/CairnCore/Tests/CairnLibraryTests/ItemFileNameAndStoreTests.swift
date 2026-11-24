@@ -139,4 +139,41 @@ final class ItemFileNameAndStoreTests: XCTestCase {
         XCTAssertEqual(snapshot.nowItems.map(\.id), [book.id])
         XCTAssertEqual(snapshot.queueOrder, [])
     }
+
+    func testAddItemAtNextPositionAndRequeueAtTopNextBottom() throws {
+        let root = try makeTempDir()
+        let store = LibraryStore(root: root)
+        try store.initializeIfNeeded()
+
+        let added = CalendarDate(year: 2026, month: 11, day: 24)
+        let first = Item(type: .book, title: "First", added: added)
+        let last = Item(type: .film, title: "Last", added: added)
+        let nextItem = Item(type: .series, title: "Next Up", added: added)
+
+        // Adding with .next on empty queue places it first
+        let storedFirst = try store.addItem(ItemDocument(item: first, body: ""), queuePosition: .next)
+        _ = try store.addItem(ItemDocument(item: last, body: ""), queuePosition: .bottom)
+        _ = try store.addItem(ItemDocument(item: nextItem, body: ""), queuePosition: .next)
+
+        var queueIDs = try store.queueStore.load()
+        XCTAssertEqual(queueIDs, [first.id, nextItem.id, last.id])
+
+        // Starting storedFirst removes it from Queue.yaml
+        let started = try store.mutateItem(storedFirst) { item in
+            try item.startAttempt(on: added, format: .paper)
+        }
+        queueIDs = try store.queueStore.load()
+        XCTAssertEqual(queueIDs, [nextItem.id, last.id])
+
+        // Finish and queue again at .next
+        let finished = try store.mutateItem(started) { item in
+            try item.finish(on: .day(added))
+        }
+        let requeued = try store.mutateItem(finished) { item in
+            try item.queueAgain()
+        }
+        try store.queueStore.insert(requeued.id, at: 1)
+        queueIDs = try store.queueStore.load()
+        XCTAssertEqual(queueIDs, [nextItem.id, first.id, last.id])
+    }
 }
