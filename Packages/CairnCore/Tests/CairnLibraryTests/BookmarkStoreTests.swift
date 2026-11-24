@@ -69,5 +69,13 @@ final class BookmarkStoreTests: XCTestCase {
         let resolved = try XCTUnwrap(store.resolve(.deepwell))
         XCTAssertTrue(resolved.isCustomBookmark)
         XCTAssertEqual(resolved.url.resolvingSymlinksInPath().path, customDeepwell.resolvingSymlinksInPath().path)
+
+        let viaHelper = try XCTUnwrap(store.resolveDeepwell())
+        XCTAssertEqual(viaHelper, resolved)
+    }
+
+    func testDefaultDeepwellURLPointsToDeepwellICloudDocuments() {
+        let defaultURL = BookmarkStore.makeDefaultDeepwellURL()
+        XCTAssertTrue(defaultURL.path.hasSuffix("/Library/Mobile Documents/iCloud~com~tejaskale~deepwell/Documents"))
     }
 }

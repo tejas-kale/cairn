@@ -3,6 +3,7 @@ import SwiftUI
 import CairnLookback
 import CairnMetadata
 import CairnModel
+import CairnPieces
 
 struct LookbackView: View {
     @Bindable var model: AppModel
@@ -291,7 +292,7 @@ struct LookbackView: View {
             Text("Undated finishes · \(totalCount)")
                 .font(.title3.weight(.semibold))
 
-            Text("Finishes without a date (such as IMDb ratings, Goodreads rows without a Date Read, or clippings without a created date) cannot be placed on a calendar.")
+            Text("Finishes without a date (such as IMDb ratings, Goodreads rows without a Date Read, clippings without a created date, or Deepwell items without a finish date) cannot be placed on a calendar.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
@@ -690,14 +691,24 @@ private struct PieceRowView: View {
                 Button("Reveal in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([fileURL])
                 }
-            case .deepwell(_, let fileURL):
-                Button("Open Deepwell Item") {
-                    NSWorkspace.shared.open(fileURL)
+            case .deepwell(let itemID, let fileURL):
+                Button("Open in Deepwell") {
+                    openInDeepwell(itemID: itemID, fileURL: fileURL)
                 }
                 Button("Reveal in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([fileURL])
                 }
             }
+        }
+    }
+
+    private func openInDeepwell(itemID: String, fileURL: URL) {
+        // Never open the `.md` with Deepwell: its file-open handler imports files as magazines.
+        if let link = DeepwellLink.itemURL(itemID: itemID),
+           NSWorkspace.shared.urlForApplication(toOpen: link) != nil {
+            NSWorkspace.shared.open(link)
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([fileURL])
         }
     }
 }
