@@ -1,16 +1,14 @@
 import Foundation
 
 /// Watches Cairn's library for external changes and iCloud conflicts.
-/// Uses `NSMetadataQuery` for iCloud containers and FSEvents (`FolderWatcher`) for local/fixed folders.
+/// Uses `NSMetadataQuery` for iCloud containers and FSEvents (`DebouncedFolderWatcher`) for local/fixed folders.
 public final class LibraryWatcher: @unchecked Sendable {
     private var query: NSMetadataQuery?
     private var observers: [NSObjectProtocol] = []
-    private var folderWatcher: FolderWatcher?
+    private var folderWatcher: DebouncedFolderWatcher?
+    private var queryDebouncer: ChangeDebouncer?
     private let work = DispatchQueue(label: "com.tejaskale.cairn.librarywatcher")
-    private let onChange: @Sendable () -> Void
     private let onConflicts: @Sendable ([URL]) -> Void
-    private var pendingChange: DispatchWorkItem?
-    private let latency: TimeInterval
     private var stopped = false
 
     public init(
@@ -19,20 +17,21 @@ public final class LibraryWatcher: @unchecked Sendable {
         onChange: @escaping @Sendable () -> Void,
         onConflicts: @escaping @Sendable ([URL]) -> Void = { _ in }
     ) {
-        self.onChange = onChange
         self.onConflicts = onConflicts
-        self.latency = latency
 
         if location.isUbiquitous {
+            queryDebouncer = ChangeDebouncer(
+                label: "com.tejaskale.cairn.librarywatcher.query",
+                latency: latency,
+                onChange: onChange
+            )
             if Thread.isMainThread {
                 startQuery()
             } else {
                 DispatchQueue.main.async { [weak self] in self?.startQuery() }
             }
         } else {
-            folderWatcher = FolderWatcher(url: location.url, latency: min(latency, 0.2)) { [weak self] in
-                self?.scheduleChange()
-            }
+            folderWatcher = DebouncedFolderWatcher(url: location.url, latency: latency, onChange: onChange)
         }
     }
 
@@ -90,29 +89,13 @@ public final class LibraryWatcher: @unchecked Sendable {
             }
         }
         if relevantChange {
-            scheduleChange()
-        }
-    }
-
-    private func scheduleChange() {
-        work.async { [weak self] in
-            guard let self, !self.stopped else { return }
-            self.pendingChange?.cancel()
-            let item = DispatchWorkItem { [weak self] in
-                guard let self, !self.stopped else { return }
-                self.onChange()
-            }
-            self.pendingChange = item
-            self.work.asyncAfter(deadline: .now() + self.latency, execute: item)
+            queryDebouncer?.signal()
         }
     }
 
     public func stop() {
-        work.sync {
-            stopped = true
-            pendingChange?.cancel()
-            pendingChange = nil
-        }
+        stopped = true
+        queryDebouncer?.stop()
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         if let q = query {

@@ -97,10 +97,10 @@ final class AppModel {
     private let bookmarkStore = BookmarkStore()
     private var libraryStore: LibraryStore?
     private var watcher: LibraryWatcher?
-    private var clippingsWatcher: ClippingsWatcher?
+    private var clippingsWatcher: DebouncedFolderWatcher?
     private var clippingsAccess: SecurityScopedAccess?
     private var watchedClippingsURL: URL?
-    private var deepwellWatcher: DeepwellWatcher?
+    private var deepwellWatcher: DebouncedFolderWatcher?
     private var deepwellAccess: SecurityScopedAccess?
     private var watchedDeepwellURL: URL?
     private var clippingsPieces: [Piece] = []
@@ -801,7 +801,7 @@ final class AppModel {
 
     private func startClippingsWatcher(at url: URL) {
         clippingsWatcher?.stop()
-        clippingsWatcher = ClippingsWatcher(url: url) { [weak self] in
+        clippingsWatcher = DebouncedFolderWatcher(url: url) { [weak self] in
             Task { @MainActor in self?.loadClippings() }
         }
     }
@@ -816,7 +816,7 @@ final class AppModel {
 
     private func startDeepwellWatcher(at url: URL) {
         deepwellWatcher?.stop()
-        deepwellWatcher = DeepwellWatcher(url: url) { [weak self] in
+        deepwellWatcher = DebouncedFolderWatcher(url: url) { [weak self] in
             Task { @MainActor in self?.loadDeepwell() }
         }
     }

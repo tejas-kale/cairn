@@ -87,14 +87,7 @@ public struct Piece: Identifiable, Hashable, Codable, Sendable {
 
     /// Extracts a lowercased host without a leading `www.`, or `"(no link)"` when absent.
     public static func normalizedSite(for url: URL?) -> String {
-        guard let rawHost = url?.host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !rawHost.isEmpty else {
-            return noLinkSite
-        }
-        if rawHost.hasPrefix("www.") {
-            let stripped = String(rawHost.dropFirst(4))
-            return stripped.isEmpty ? noLinkSite : stripped
-        }
-        return rawHost
+        let host = url?.host.map(SiteHost.normalize) ?? ""
+        return host.isEmpty ? noLinkSite : host
     }
 }

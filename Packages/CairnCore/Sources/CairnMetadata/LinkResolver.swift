@@ -127,7 +127,7 @@ public struct LinkResolver: Sendable {
                 url: url,
                 title: nil,
                 imageURL: nil,
-                siteName: Self.normalizeHost(rawHost)
+                siteName: SiteHost.normalize(rawHost)
             )
         }
 
@@ -477,18 +477,10 @@ public struct LinkResolver: Sendable {
     // MARK: - Host & URL Pattern Helpers
 
     private static func matchesHost(_ host: String, domain: String) -> Bool {
-        let normalizedHost = normalizeHost(host)
-        let normalizedDomain = normalizeHost(domain)
+        let normalizedHost = SiteHost.normalize(host)
+        let normalizedDomain = SiteHost.normalize(domain)
         guard !normalizedHost.isEmpty, !normalizedDomain.isEmpty else { return false }
         return normalizedHost == normalizedDomain || normalizedHost.hasSuffix(".\(normalizedDomain)")
-    }
-
-    private static func normalizeHost(_ host: String) -> String {
-        let lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if lower.hasPrefix("www.") {
-            return String(lower.dropFirst(4))
-        }
-        return lower
     }
 
     private func extractIMDbTconst(from url: URL) -> String? {
