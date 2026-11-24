@@ -149,7 +149,7 @@ struct ImportReviewView: View {
         }
     }
 
-    private func pickCandidate(_ candidate: LookupCandidate, for row: ReviewRow) {
+    private func pickCandidate(_ candidate: MatchCandidate, for row: ReviewRow) {
         guard resolvingRowKey == nil else { return }
         resolvingRowKey = row.rowKey
         let targetURL = currentURL
@@ -167,7 +167,7 @@ private struct ReviewRowCard: View {
     let isIMDb: Bool
     let coverCache: CoverCache
     let isBusy: Bool
-    let onPickCandidate: (LookupCandidate) -> Void
+    let onPickCandidate: (MatchCandidate) -> Void
     let onSearch: () -> Void
     let onEnterByHand: () -> Void
     let onSkip: () -> Void
@@ -308,10 +308,10 @@ private struct ReviewSearchMatchSheet: View {
     let row: ReviewRow
     let reviewListURL: URL
     let isIMDb: Bool
-    let onSelect: (LookupCandidate) -> Void
+    let onSelect: (MatchCandidate) -> Void
 
     @State private var query: String
-    @State private var candidates: [LookupCandidate] = []
+    @State private var candidates: [MatchCandidate] = []
     @State private var isSearching = false
     @State private var searchError: String?
 
@@ -320,7 +320,7 @@ private struct ReviewSearchMatchSheet: View {
         row: ReviewRow,
         reviewListURL: URL,
         isIMDb: Bool,
-        onSelect: @escaping (LookupCandidate) -> Void
+        onSelect: @escaping (MatchCandidate) -> Void
     ) {
         self.model = model
         self.row = row

@@ -197,7 +197,7 @@ public struct GoodreadsImporter: Sendable {
     @discardableResult
     public func resolveRowWithMatch(
         _ row: ReviewRow,
-        candidate: LookupCandidate,
+        candidate: MatchCandidate,
         in reviewListURL: URL
     ) async throws -> StoredItem {
         let hydrated = candidate.needsLookup
@@ -346,14 +346,6 @@ public struct GoodreadsImporter: Sendable {
     // MARK: - Internal Row Parsing & Matching
 
     private func parseRow(_ row: CSVRow, index: Int, defaultDate: CalendarDate) -> ParsedRow? {
-        let shelfRaw = (row["Exclusive Shelf"] ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        guard let shelf = Shelf(rawValue: shelfRaw) else {
-            // Custom exclusive shelves (and rows with unrecognized shelf) are ignored (spec §6).
-            return nil
-        }
-
         let title = (row["Title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
 
@@ -379,6 +371,13 @@ public struct GoodreadsImporter: Sendable {
         let readCount = max(1, parsedReadCount)
 
         let dateRead = Self.parseGoodreadsFuzzyDate(row["Date Read"])
+
+        let shelfRaw = (row["Exclusive Shelf"] ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        // Custom shelves are ignored (spec §6): a book on one counts as read if it has a read date,
+        // and as not yet read otherwise.
+        let shelf = Shelf(rawValue: shelfRaw) ?? (dateRead == .unknown ? .toRead : .read)
         let dateAdded = Self.parseGoodreadsDate(row["Date Added"]) ?? defaultDate
 
         let rating: Rating? = {
@@ -497,8 +496,8 @@ public struct GoodreadsImporter: Sendable {
     // MARK: - Open Library Lookup
 
     private enum LookupResolution {
-        case certain(LookupCandidate)
-        case review([LookupCandidate])
+        case certain(MatchCandidate)
+        case review([MatchCandidate])
     }
 
     private func lookupMatch(for row: ParsedRow) async throws -> LookupResolution {
@@ -548,7 +547,7 @@ public struct GoodreadsImporter: Sendable {
     }
 
     private func isExactTitleAuthorMatch(
-        candidate: LookupCandidate,
+        candidate: MatchCandidate,
         csvTitle: String,
         csvAuthor: String?
     ) -> Bool {
@@ -580,9 +579,9 @@ public struct GoodreadsImporter: Sendable {
         return !csvTokens.isEmpty && csvTokens.isSubset(of: candTokens)
     }
 
-    private func deduplicateCandidates(_ candidates: [LookupCandidate]) -> [LookupCandidate] {
+    private func deduplicateCandidates(_ candidates: [MatchCandidate]) -> [MatchCandidate] {
         var seenWorks = Set<String>()
-        var result: [LookupCandidate] = []
+        var result: [MatchCandidate] = []
         for candidate in candidates {
             if let workID = candidate.ids["open_library"], !workID.isEmpty {
                 if seenWorks.insert(workID).inserted {
@@ -620,7 +619,7 @@ public struct GoodreadsImporter: Sendable {
 
     // MARK: - Item Creation & Re-import Merging
 
-    private func createAndStoreItem(from row: ParsedRow, candidate: LookupCandidate) throws -> StoredItem {
+    private func createAndStoreItem(from row: ParsedRow, candidate: MatchCandidate) throws -> StoredItem {
         var item = candidate.makeItem(added: row.dateAdded)
         if item.year == nil {
             item.year = row.year
@@ -701,18 +700,7 @@ public struct GoodreadsImporter: Sendable {
 
         switch row.shelf {
         case .read:
-            // Finish an existing open Goodreads attempt if present
-            if let openIdx = item.openAttemptIndex, item.attempts[openIdx].origin == .goodreads {
-                item.attempts[openIdx].outcome = .finished
-                item.attempts[openIdx].end = row.dateRead
-                item.attempts[openIdx].paused = false
-                if item.attempts[openIdx].format == nil {
-                    item.attempts[openIdx].format = row.format
-                }
-                item.queued = false
-                didChange = true
-            }
-
+            // Re-import only adds attempts: an open attempt stays open and last, and `queued` is the owner's.
             let existingGoodreadsFinished = item.attempts.filter {
                 $0.origin == .goodreads && $0.outcome == .finished
             }.count
@@ -722,24 +710,22 @@ public struct GoodreadsImporter: Sendable {
                 let hasSameDate = row.dateRead != .unknown && item.attempts.contains {
                     $0.origin == .goodreads && $0.outcome == .finished && $0.end == row.dateRead
                 }
-                for offset in 0..<missingCount {
+                let newAttempts = (0..<missingCount).map { offset in
                     let isLast = (offset == missingCount - 1)
-                    let endDate: FuzzyDate = (isLast && !hasSameDate) ? row.dateRead : .unknown
-                    item.attempts.append(Attempt(
+                    return Attempt(
                         start: .unknown,
-                        end: endDate,
+                        end: (isLast && !hasSameDate) ? row.dateRead : .unknown,
                         outcome: .finished,
                         format: row.format,
                         origin: .goodreads
-                    ))
+                    )
                 }
-                item.queued = false
+                item.attempts.insert(contentsOf: newAttempts, at: item.openAttemptIndex ?? item.attempts.endIndex)
                 didChange = true
             }
 
         case .currentlyReading:
             if item.openAttemptIndex == nil && item.attempts.isEmpty {
-                item.queued = false
                 item.attempts.append(Attempt(
                     start: .unknown,
                     end: nil,

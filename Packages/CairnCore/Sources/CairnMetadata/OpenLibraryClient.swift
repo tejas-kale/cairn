@@ -24,7 +24,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         self.userAgent = userAgent
     }
 
-    public func search(query: String) async throws -> [LookupCandidate] {
+    public func search(query: String) async throws -> [MatchCandidate] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
@@ -56,7 +56,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         return .candidates(try await searchByTitle(trimmed))
     }
 
-    public func lookup(id rawID: String) async throws -> LookupCandidate? {
+    public func lookup(id rawID: String) async throws -> MatchCandidate? {
         let trimmed = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -135,7 +135,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
 
     // MARK: - Queries
 
-    private func searchByTitle(_ query: String) async throws -> [LookupCandidate] {
+    private func searchByTitle(_ query: String) async throws -> [MatchCandidate] {
         var components = URLComponents(string: "https://openlibrary.org/search.json")!
         components.queryItems = [
             URLQueryItem(name: "q", value: query),
@@ -182,7 +182,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         return .candidates([])
     }
 
-    private func lookupEditionByISBN(_ isbn: String) async throws -> LookupCandidate? {
+    private func lookupEditionByISBN(_ isbn: String) async throws -> MatchCandidate? {
         guard let url = URL(string: "https://openlibrary.org/isbn/\(isbn).json") else {
             throw MetadataError.invalidURL(isbn)
         }
@@ -198,7 +198,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         return try await makeCandidate(fromEdition: edition, workOLID: workOLID, preferredISBN: isbn)
     }
 
-    private func fetchEdition(olid: String) async throws -> LookupCandidate? {
+    private func fetchEdition(olid: String) async throws -> MatchCandidate? {
         guard let url = URL(string: "https://openlibrary.org/books/\(olid).json") else {
             throw MetadataError.invalidURL(olid)
         }
@@ -215,8 +215,8 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         workOLID: String?,
         preferredISBN: String? = nil,
         editionFallbackOLID: String? = nil
-    ) async throws -> LookupCandidate? {
-        let work: LookupCandidate? = if let workOLID {
+    ) async throws -> MatchCandidate? {
+        let work: MatchCandidate? = if let workOLID {
             try await fetchWork(olid: workOLID)
         } else {
             nil
@@ -268,7 +268,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             nil
         }
 
-        return LookupCandidate(
+        return MatchCandidate(
             type: .book,
             title: title,
             creator: work?.creator,
@@ -282,7 +282,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         )
     }
 
-    private func fetchWork(olid: String) async throws -> LookupCandidate? {
+    private func fetchWork(olid: String) async throws -> MatchCandidate? {
         guard let url = URL(string: "https://openlibrary.org/works/\(olid).json") else {
             throw MetadataError.invalidURL(olid)
         }
@@ -307,7 +307,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             .first(where: { $0 > 0 })
             .flatMap { URL(string: "https://covers.openlibrary.org/b/id/\($0)-M.jpg") }
 
-        return LookupCandidate(
+        return MatchCandidate(
             type: .book,
             title: title,
             creator: authorNames.isEmpty ? nil : authorNames.joined(separator: ", "),
@@ -418,7 +418,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         }
     }
 
-    private func makeCandidate(from doc: SearchDoc, preferredISBN13: String? = nil) -> LookupCandidate? {
+    private func makeCandidate(from doc: SearchDoc, preferredISBN13: String? = nil) -> MatchCandidate? {
         guard let title = doc.title?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty else {
             return nil
@@ -458,7 +458,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             return nil
         }()
 
-        return LookupCandidate(
+        return MatchCandidate(
             type: .book,
             title: title,
             creator: creator,
@@ -472,9 +472,9 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         )
     }
 
-    private func deduplicateByWork(_ candidates: [LookupCandidate]) -> [LookupCandidate] {
+    private func deduplicateByWork(_ candidates: [MatchCandidate]) -> [MatchCandidate] {
         var seenWorks = Set<String>()
-        var result: [LookupCandidate] = []
+        var result: [MatchCandidate] = []
         for candidate in candidates {
             if let workID = candidate.ids["open_library"] {
                 if seenWorks.insert(workID).inserted {

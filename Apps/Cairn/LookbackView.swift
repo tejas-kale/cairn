@@ -664,7 +664,7 @@ private struct PieceRowView: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
 
-                Text("· \(piece.site)\(piece.origin.isDeepwell ? " · Deepwell" : "")")
+                Text("· \(piece.site) · \(piece.sourceNames)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -683,21 +683,21 @@ private struct PieceRowView: View {
                 }
             }
 
-            switch piece.origin {
-            case .clippings(let fileURL):
-                Button("Open Clipping Note") {
-                    NSWorkspace.shared.open(fileURL)
+            // A piece in both Clippings and Deepwell offers both.
+            ForEach(piece.origins, id: \.self) { origin in
+                switch origin {
+                case .clippings(let fileURL):
+                    Button("Open Clipping Note") {
+                        NSWorkspace.shared.open(fileURL)
+                    }
+                case .deepwell(let itemID, let fileURL):
+                    Button("Open in Deepwell") {
+                        openInDeepwell(itemID: itemID, fileURL: fileURL)
+                    }
                 }
-                Button("Reveal in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([fileURL])
-                }
-            case .deepwell(let itemID, let fileURL):
-                Button("Open in Deepwell") {
-                    openInDeepwell(itemID: itemID, fileURL: fileURL)
-                }
-                Button("Reveal in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([fileURL])
-                }
+            }
+            Button("Reveal in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting(piece.origins.map(\.fileURL))
             }
         }
     }
@@ -918,7 +918,7 @@ private struct LookbackFilterPopover: View {
             VStack(alignment: .leading, spacing: 6) {
                 sectionHeader("Search")
                 HStack(spacing: 6) {
-                    TextField("Titles, creators, and sites", text: $filter.query)
+                    TextField("Titles and sites", text: $filter.query)
                         .textFieldStyle(.roundedBorder)
 
                     if !filter.query.isEmpty {

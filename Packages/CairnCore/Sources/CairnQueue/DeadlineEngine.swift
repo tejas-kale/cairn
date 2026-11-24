@@ -62,7 +62,9 @@ public enum DeadlineEngine {
             switch openProgress {
             case .episodes(let completed):
                 return max(0, total - Double(completed))
-            case let .seasonEpisode(season, episode) where season == 1:
+            case let .seasonEpisode(_, episode):
+                // Cairn does not know how many episodes each season has, so in any season the
+                // episode number is the progress it can be sure of.
                 return max(0, total - Double(episode))
             default:
                 return total

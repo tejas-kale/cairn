@@ -20,12 +20,12 @@ public struct OpenGraphMetadata: Hashable, Sendable {
         self.siteName = siteName
     }
 
-    /// Builds a `.course` `LookupCandidate` from this Open Graph metadata and optional hand-entered overrides.
+    /// Builds a `.course` `MatchCandidate` from this Open Graph metadata and optional hand-entered overrides.
     public func makeCourseCandidate(
         url: URL,
         titleOverride: String? = nil,
         lessonsCount: Int? = nil
-    ) -> LookupCandidate? {
+    ) -> MatchCandidate? {
         let resolvedTitle = (titleOverride ?? title)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !resolvedTitle.isEmpty else { return nil }
         return .course(
@@ -37,14 +37,14 @@ public struct OpenGraphMetadata: Hashable, Sendable {
     }
 }
 
-public extension LookupCandidate {
+public extension MatchCandidate {
     /// Builds a `.course` candidate prefilled from a page link and Open Graph metadata (spec §5, §6).
     static func course(
         url: URL,
         title: String,
         imageURL: URL? = nil,
         lessonsCount: Int? = nil
-    ) -> LookupCandidate {
+    ) -> MatchCandidate {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         var ids: [String: String] = [:]
         if let imageURL {
@@ -53,7 +53,7 @@ public extension LookupCandidate {
         let length: ItemLength? = lessonsCount.flatMap { count in
             count > 0 ? ItemLength(value: count, unit: .lessons) : nil
         }
-        return LookupCandidate(
+        return MatchCandidate(
             type: .course,
             title: trimmedTitle,
             creator: nil,

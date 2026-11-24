@@ -100,15 +100,10 @@ public struct LookbackFilter: Hashable, Sendable {
         if let minimumRating {
             guard let stars = completion.rating?.fiveStarValue, stars >= minimumRating else { return false }
         }
+        // Search covers titles and sites, not creators (spec §9).
         let q = trimmedQuery
         guard !q.isEmpty else { return true }
-        if completion.itemTitle.localizedCaseInsensitiveContains(q) {
-            return true
-        }
-        if let creator = completion.itemCreator, creator.localizedCaseInsensitiveContains(q) {
-            return true
-        }
-        return false
+        return completion.itemTitle.localizedCaseInsensitiveContains(q)
     }
 
     public func matches(_ piece: Piece) -> Bool {

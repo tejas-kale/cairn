@@ -22,7 +22,7 @@ public struct PodcastClient: MetadataSource, Sendable {
         self.userAgent = userAgent
     }
 
-    public func search(query: String) async throws -> [LookupCandidate] {
+    public func search(query: String) async throws -> [MatchCandidate] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
@@ -40,7 +40,7 @@ public struct PodcastClient: MetadataSource, Sendable {
         return response.results.compactMap { makeUnhydratedCandidate(from: $0) }
     }
 
-    public func lookup(id rawFeedURL: String) async throws -> LookupCandidate? {
+    public func lookup(id rawFeedURL: String) async throws -> MatchCandidate? {
         let trimmed = rawFeedURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let feedURL = URL(string: trimmed),
               let scheme = feedURL.scheme?.lowercased(),
@@ -53,7 +53,7 @@ public struct PodcastClient: MetadataSource, Sendable {
         }
 
         let metadata = try feedParser.parse(data: data, feedURL: feedURL)
-        return LookupCandidate(
+        return MatchCandidate(
             type: .podcast,
             title: metadata.title,
             creator: metadata.creator,
@@ -140,7 +140,7 @@ public struct PodcastClient: MetadataSource, Sendable {
         }
     }
 
-    private func makeUnhydratedCandidate(from doc: ITunesPodcastDoc) -> LookupCandidate? {
+    private func makeUnhydratedCandidate(from doc: ITunesPodcastDoc) -> MatchCandidate? {
         guard let rawFeedURL = doc.feedUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
               let feedURL = URL(string: rawFeedURL),
               let scheme = feedURL.scheme?.lowercased(),
@@ -152,7 +152,7 @@ public struct PodcastClient: MetadataSource, Sendable {
 
         let creator = doc.artistName?.trimmingCharacters(in: .whitespacesAndNewlines)
         // Strictly omit Apple's artworkUrl600 — artwork must come from the show's RSS feed (spec §5).
-        return LookupCandidate(
+        return MatchCandidate(
             type: .podcast,
             title: title,
             creator: creator?.isEmpty == true ? nil : creator,

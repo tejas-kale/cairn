@@ -222,15 +222,15 @@ final class IMDbImporterTests: XCTestCase {
         1,tt14084440,2024-02-10,2024-02-10,,"Good News About Hell","Good News About Hell",https://www.imdb.com/title/tt14084440/,tvEpisode,8.9,57,2022,"Drama, Mystery",10000,2022-02-18,"Ben Stiller",,
         """
 
-        // Two episodes of GoT checked in on the same day (2024-04-01) -> rolls into 1 completion on 2024-04-01
+        // Two episodes of GoT checked in on 2024-04-01 -> one in-progress attempt started that day
         let checkinsCSV = """
         Position,Const,Created,Modified,Description,Title,Original Title,URL,Title Type,IMDb Rating,Runtime (mins),Year,Genres,Num Votes,Release Date,Directors,Your Rating,Date Rated
         1,tt1480055,2024-04-01,2024-04-01,,"Winter Is Coming","Winter Is Coming",https://www.imdb.com/title/tt1480055/,TV Episode,8.9,62,2011,"Action, Adventure, Drama",50000,2011-04-17,"Tim Van Patten",,
         2,tt1668746,2024-04-01,2024-04-01,,"The Kingsroad","The Kingsroad",https://www.imdb.com/title/tt1668746/,TV Episode,8.6,56,2011,"Action, Adventure, Drama",40000,2011-04-24,"Tim Van Patten",,
         """
 
-        // Episode row listed BEFORE series row for GoT: series rating (9) must win over episode rating (6)!
-        // Episode row alone for Chernobyl attaches rating (10) to Chernobyl series.
+        // Episode row listed BEFORE series row for GoT: the series' own rating (9) is used, never the episode's (6).
+        // An episode rating alone (Chernobyl, 10) never becomes the series rating.
         let ratingsCSV = """
         Const,Your Rating,Date Rated,Title,Original Title,URL,Title Type,IMDb Rating,Runtime (mins),Year,Genres,Num Votes,Release Date,Directors
         tt1480055,6,2024-04-02,"Winter Is Coming","Winter Is Coming",https://www.imdb.com/title/tt1480055,TV Episode,8.9,62,2011,"Drama",50000,2011-04-17,"Tim Van Patten"
@@ -251,16 +251,19 @@ final class IMDbImporterTests: XCTestCase {
         XCTAssertEqual(got.title, "Game of Thrones")
         XCTAssertEqual(got.ids["imdb"], "tt0944947")
         XCTAssertEqual(got.rating, Rating(value: 9, scale: 10, origin: .imdb))
+        // Episode check-ins start the series; they never finish it.
         XCTAssertEqual(got.attempts, [
-            Attempt(start: .unknown, end: .day(year: 2024, month: 4, day: 1), outcome: .finished, origin: .imdb)
+            Attempt(start: .day(year: 2024, month: 4, day: 1), origin: .imdb)
         ])
+        XCTAssertEqual(got.status, .inProgress)
 
+        // A rated episode means an episode was watched, on a day IMDb does not record; its rating is not the series'.
         let chernobyl = try XCTUnwrap(snapshot.items.first { $0.item.ids["tmdb"] == "87108" }?.item)
         XCTAssertEqual(chernobyl.title, "Chernobyl")
         XCTAssertEqual(chernobyl.ids["imdb"], "tt7366338")
-        XCTAssertEqual(chernobyl.rating, Rating(value: 10, scale: 10, origin: .imdb))
+        XCTAssertNil(chernobyl.rating)
         XCTAssertEqual(chernobyl.attempts, [
-            Attempt(start: .unknown, end: .unknown, outcome: .finished, origin: .imdb)
+            Attempt(start: .unknown, origin: .imdb)
         ])
 
         let severance = try XCTUnwrap(snapshot.items.first { $0.item.ids["tmdb"] == "95396" }?.item)
@@ -268,6 +271,71 @@ final class IMDbImporterTests: XCTestCase {
         XCTAssertEqual(severance.ids["imdb"], "tt11280740")
         XCTAssertEqual(severance.status, .queued)
         XCTAssertEqual(severance.added, CalendarDate(year: 2024, month: 2, day: 10))
+    }
+
+    private static let gameOfThronesHandler: MockHTTPFetcher.Handler = { request in
+        let url = request.url!
+        switch url.path {
+        case "/3/find/tt1480055":
+            return (Data(#"{"movie_results":[],"tv_results":[],"tv_episode_results":[{"id":63056,"show_id":1399}]}"#.utf8), MockHTTPFetcher.okResponse(url: url))
+        case "/3/find/tt1668746":
+            return (Data(#"{"movie_results":[],"tv_results":[],"tv_episode_results":[{"id":63057,"show_id":1399}]}"#.utf8), MockHTTPFetcher.okResponse(url: url))
+        case "/3/tv/1399":
+            return (Data(#"{"id":1399,"name":"Game of Thrones","first_air_date":"2011-04-17","number_of_episodes":73,"status":"Ended","in_production":false,"created_by":[{"name":"David Benioff"}],"external_ids":{"imdb_id":"tt0944947"}}"#.utf8), MockHTTPFetcher.okResponse(url: url))
+        default:
+            return (Data(#"{"movie_results":[],"tv_results":[],"tv_episode_results":[]}"#.utf8), MockHTTPFetcher.okResponse(url: url))
+        }
+    }
+
+    func testEpisodeCheckinsExtendTheOwnersSeriesWatchBackToTheEarliestEpisodeWithoutTouchingTheirData() async throws {
+        let root = try makeTempDir()
+        let store = LibraryStore(root: root)
+        _ = try store.addItem(ItemDocument(item: Item(
+            type: .series, title: "Game of Thrones", ids: ["tmdb": "1399", "imdb": "tt0944947"],
+            added: CalendarDate(year: 2024, month: 1, day: 1), queued: true,
+            attempts: [Attempt(start: .day(year: 2024, month: 5, day: 1), origin: .cairn)]
+        )), queuePosition: .bottom)
+        let importer = makeImporter(root: root, handler: Self.gameOfThronesHandler)
+        let checkins = """
+        \(Self.listHeader)
+        1,tt1668746,2024-04-08,2024-04-08,,"The Kingsroad","The Kingsroad",https://www.imdb.com/title/tt1668746/,TV Episode,8.6,56,2011,"Drama",1,2011-04-24,"Tim Van Patten",,
+        2,tt1480055,2024-04-01,2024-04-01,,"Winter Is Coming","Winter Is Coming",https://www.imdb.com/title/tt1480055/,TV Episode,8.9,62,2011,"Drama",1,2011-04-17,"Tim Van Patten",,
+        """
+        let ratings = """
+        \(Self.ratingsHeader)
+        tt1480055,6,2024-04-02,"Winter Is Coming","Winter Is Coming",https://www.imdb.com/title/tt1480055,TV Episode,8.9,62,2011,"Drama",1,2011-04-17,"Tim Van Patten"
+        """
+
+        let first = try await importer.importCSVs(ratings: ratings, checkins: checkins)
+        XCTAssertEqual(first.updatedCount, 1)
+        let series = try XCTUnwrap(try store.loadAll().items.first?.item)
+        XCTAssertEqual(series.attempts, [Attempt(start: .day(year: 2024, month: 4, day: 1), origin: .cairn)])
+        XCTAssertNil(series.rating)
+        XCTAssertTrue(series.queued)
+
+        let again = try await importer.importCSVs(ratings: ratings, checkins: checkins)
+        XCTAssertEqual(again.updatedCount, 0)
+    }
+
+    func testEpisodeCheckinsAddNothingOnceTheOwnerHasFinishedTheImportedWatch() async throws {
+        let root = try makeTempDir()
+        let store = LibraryStore(root: root)
+        let finishedWatch = Attempt(
+            start: .day(year: 2024, month: 4, day: 1), end: .day(year: 2024, month: 6, day: 1),
+            outcome: .finished, origin: .imdb
+        )
+        _ = try store.addItem(ItemDocument(item: Item(
+            type: .series, title: "Game of Thrones", ids: ["tmdb": "1399", "imdb": "tt0944947"],
+            added: CalendarDate(year: 2024, month: 1, day: 1), attempts: [finishedWatch]
+        )))
+        let importer = makeImporter(root: root, handler: Self.gameOfThronesHandler)
+        let checkins = """
+        \(Self.listHeader)
+        1,tt1480055,2024-04-01,2024-04-01,,"Winter Is Coming","Winter Is Coming",https://www.imdb.com/title/tt1480055/,TV Episode,8.9,62,2011,"Drama",1,2011-04-17,"Tim Van Patten",,
+        """
+        let report = try await importer.importCSVs(checkins: checkins)
+        XCTAssertEqual(report.updatedCount, 0)
+        XCTAssertEqual(try store.loadAll().items.first?.item.attempts, [finishedWatch])
     }
 
     // MARK: - Slice 4: Unmatched rows -> Imports/imdb-<date>.yaml & resolution
@@ -320,7 +388,7 @@ final class IMDbImporterTests: XCTestCase {
 
         // 1. Resolve tt9000001 with TMDB search candidate (needsLookup: true -> hydrates via /3/movie/9001)
         let row1 = try XCTUnwrap(list.rows.first { $0.rowKey == "tt9000001" })
-        let stubCandidate = LookupCandidate(
+        let stubCandidate = MatchCandidate(
             type: .film,
             title: "Obscure Indie Film",
             year: 2021,

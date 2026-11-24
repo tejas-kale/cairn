@@ -17,7 +17,7 @@ final class ReviewListStoreTests: XCTestCase {
         let store = ReviewListStore(libraryRoot: root)
         let date = CalendarDate(year: 2026, month: 11, day: 24)
 
-        let candidate = LookupCandidate(
+        let candidate = MatchCandidate(
             type: .book,
             title: "Dune",
             creator: "Frank Herbert",

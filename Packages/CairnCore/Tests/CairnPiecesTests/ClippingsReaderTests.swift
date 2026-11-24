@@ -1,6 +1,7 @@
 import XCTest
 @testable import CairnPieces
 import CairnModel
+import CairnLibrary
 
 final class ClippingsReaderTests: XCTestCase {
     private var tempRoot: URL!
@@ -159,11 +160,11 @@ final class ClippingsReaderTests: XCTestCase {
         XCTAssertLessThan(elapsed, 1.0, "Expected 4,500 large notes to scan header-only in <1s, took \(elapsed)s")
     }
 
-    func testClippingsWatcherFiresWhenNoteAddedOrEdited() throws {
-        let expectation = expectation(description: "ClippingsWatcher detects new note")
+    func testFolderWatcherFiresWhenNoteAddedOrEdited() throws {
+        let expectation = expectation(description: "Watcher detects new note")
         expectation.assertForOverFulfill = false
 
-        let watcher = ClippingsWatcher(url: tempRoot, latency: 0.1) {
+        let watcher = DebouncedFolderWatcher(url: tempRoot, latency: 0.1) {
             expectation.fulfill()
         }
         defer { watcher.stop() }

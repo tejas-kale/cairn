@@ -146,7 +146,7 @@ final class GoodreadsImporterTests: XCTestCase {
         XCTAssertEqual(item.length, ItemLength(value: 255, unit: .pages))
     }
 
-    func testCurrentlyReadingToReadBottomOldestFirstAndCustomShelvesIgnored() async throws {
+    func testCurrentlyReadingAndToReadLandAtTheBottomOldestFirst() async throws {
         let root = try makeTempDir()
         let library = LibraryStore(root: root)
         try library.initializeIfNeeded()
@@ -185,12 +185,11 @@ final class GoodreadsImporterTests: XCTestCase {
         10,Reading Now,Author One,,,="",="9780143127741",0,,,Audible Audio,300,2020,2020,,2026/05/01,"audio","audio (#1)",currently-reading,,, ,0,0
         20,Newer Queued,Author Two,,,="",="",0,,,Paperback,200,2021,2021,,2025/10/15,"want","want (#1)",to-read,,,,0,0
         30,Oldest Queued,Author Three,,,="",="",0,,,Paperback,220,2019,2019,,2023/02/01,,,to-read,,,,0,0
-        40,Custom Shelf Book,Author Four,,,="",="",0,,,Paperback,150,2018,2018,,2022/01/01,"custom-tag",,custom-exclusive-shelf,,,,0,0
         """
 
         let report = try await importer.importCSV(csv)
         XCTAssertEqual(report.addedCount, 3)
-        XCTAssertEqual(report.skippedCount, 1) // custom-exclusive-shelf ignored
+        XCTAssertEqual(report.skippedCount, 0)
 
         let snapshot = try library.loadAll()
         XCTAssertEqual(snapshot.items.count, 4)
@@ -212,6 +211,46 @@ final class GoodreadsImporterTests: XCTestCase {
 
         // Queue order: existing item first, then newly queued at bottom sorted oldest Date Added first
         XCTAssertEqual(snapshot.queuedItems.map(\.id), [existingQueued.id, oldest.id, newer.id])
+    }
+
+    func testCustomExclusiveShelvesAreIgnoredButTheBookIsImportedFromItsReadDatesCountAndRating() async throws {
+        let root = try makeTempDir()
+        let library = LibraryStore(root: root)
+        let importer = makeImporter(root: root) { request in
+            let url = request.url!
+            let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "q" })?.value ?? ""
+            let json: String
+            if q.contains("Finished Elsewhere") {
+                json = #"{"numFound":1,"docs":[{"key":"/works/OL40W","title":"Finished Elsewhere","author_name":["Author Four"]}]}"#
+            } else if q.contains("Someday Maybe") {
+                json = #"{"numFound":1,"docs":[{"key":"/works/OL41W","title":"Someday Maybe","author_name":["Author Five"]}]}"#
+            } else {
+                json = #"{"numFound":0,"docs":[]}"#
+            }
+            return (Data(json.utf8), MockHTTPFetcher.okResponse(url: url))
+        }
+
+        let csv = """
+        \(goodreadsHeader)
+        40,Finished Elsewhere,Author Four,,,="",="",4,,,Paperback,150,2018,2018,2024/03/02,2022/01/01,"favourites","favourites (#1)",favourites,,,,2,0
+        41,Someday Maybe,Author Five,,,="",="",0,,,Paperback,180,2019,2019,,2023/05/06,"maybe","maybe (#1)",maybe,,,,0,0
+        """
+        let report = try await importer.importCSV(csv)
+        XCTAssertEqual(report.addedCount, 2)
+        XCTAssertEqual(report.skippedCount, 0)
+
+        let snapshot = try library.loadAll()
+        let finished = try XCTUnwrap(snapshot.items.first { $0.item.ids["goodreads"] == "40" }?.item)
+        XCTAssertEqual(finished.status, .done)
+        XCTAssertEqual(finished.attempts.map(\.end), [.unknown, .day(year: 2024, month: 3, day: 2)])
+        XCTAssertEqual(finished.rating, Rating(value: 4, scale: 5, origin: .goodreads))
+        XCTAssertTrue(finished.tags.isEmpty)
+
+        let unread = try XCTUnwrap(snapshot.items.first { $0.item.ids["goodreads"] == "41" }?.item)
+        XCTAssertEqual(unread.status, .queued)
+        XCTAssertTrue(unread.attempts.isEmpty)
+        XCTAssertEqual(unread.added, CalendarDate(year: 2023, month: 5, day: 6))
     }
 
     func testISBNLookupFirstThenTitleAuthorAndAmbiguousOrUnmatchedGoToReviewList() async throws {
@@ -386,8 +425,8 @@ final class GoodreadsImporterTests: XCTestCase {
 
         // Now re-import an updated Goodreads CSV:
         // - Dune Read Count increased 1 -> 2 with new Date Read, rating changed in CSV to 5 (must NOT overwrite owner's Cairn rating or body!)
-        // - Piranesi moved to-read -> currently-reading
-        // - Solaris moved currently-reading -> read with Date Read & rating 5
+        // - Piranesi moved to-read -> currently-reading (gains an open attempt but stays queued: the owner decides)
+        // - Solaris moved currently-reading -> read with Date Read & rating 5 (the open attempt stays open)
         let csvV2 = """
         \(goodreadsHeader)
         234225,Dune,Frank Herbert,,,="",="9780441013593",5,,,Paperback,412,1990,1965,2026/10/01,2023/01/01,,,read,"New Goodreads review",, ,2,0
@@ -408,14 +447,17 @@ final class GoodreadsImporterTests: XCTestCase {
         XCTAssertEqual(duneFinal.item.attempts[1].end, .day(year: 2026, month: 10, day: 1))
 
         let piranesiFinal = try XCTUnwrap(snap3.items.first { $0.item.ids["goodreads"] == "700" }?.item)
-        XCTAssertEqual(piranesiFinal.status, .inProgress)
+        XCTAssertTrue(piranesiFinal.queued)
         XCTAssertEqual(piranesiFinal.attempts.count, 1)
-        XCTAssertFalse(snap3.queueOrder.contains(piranesiFinal.id))
+        XCTAssertNil(piranesiFinal.attempts[0].outcome)
+        XCTAssertTrue(snap3.queueOrder.contains(piranesiFinal.id))
 
         let solarisFinal = try XCTUnwrap(snap3.items.first { $0.item.ids["goodreads"] == "701" }?.item)
-        XCTAssertEqual(solarisFinal.status, .done)
-        XCTAssertEqual(solarisFinal.attempts.count, 1)
+        XCTAssertEqual(solarisFinal.attempts.count, 2)
+        XCTAssertEqual(solarisFinal.attempts[0].outcome, .finished)
         XCTAssertEqual(solarisFinal.attempts[0].end, .day(year: 2026, month: 11, day: 1))
+        XCTAssertNil(solarisFinal.attempts[1].outcome)
+        XCTAssertEqual(solarisFinal.status, .inProgress)
         XCTAssertEqual(solarisFinal.rating, Rating(value: 5, scale: 5, origin: .goodreads))
     }
 

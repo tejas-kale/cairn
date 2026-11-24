@@ -107,7 +107,7 @@ struct FirstRunView: View {
         case .goodreadsImport:
             "Optional. Choose a Goodreads library export (.csv) to bring in your books, shelves and reading dates."
         case .imdbImport:
-            "Optional. Choose watchlist.csv, ratings.csv and checkins.csv (any you have) to bring in your films and series."
+            "Optional. Choose your IMDb watchlist, ratings and check-ins CSVs (any you have) to bring in your films and series."
         }
     }
 

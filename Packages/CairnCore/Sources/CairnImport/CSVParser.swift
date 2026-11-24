@@ -79,6 +79,17 @@ public enum CSVParser {
         return rows
     }
 
+    /// The trimmed column names of the first record, or an empty list for an empty file.
+    public static func header(_ rawText: String) throws -> [String] {
+        var text = rawText
+        if text.hasPrefix("\u{FEFF}") {
+            text.removeFirst()
+        }
+        let firstLine = text.prefix { $0 != "\n" && $0 != "\r" }
+        return try parseRecords(String(firstLine)).first?
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? []
+    }
+
     private static func parseRecords(_ text: String) throws -> [[String]] {
         let scalars = Array(text.unicodeScalars)
         var records: [[String]] = []

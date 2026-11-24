@@ -16,7 +16,7 @@ public struct ReviewRow: Identifiable, Hashable, Sendable {
     public var creator: String?
     public var year: Int?
     public var rawFields: [String: String]
-    public var candidates: [LookupCandidate]
+    public var candidates: [MatchCandidate]
     public var status: ReviewRowStatus
 
     public var id: String { rowKey }
@@ -27,7 +27,7 @@ public struct ReviewRow: Identifiable, Hashable, Sendable {
         creator: String? = nil,
         year: Int? = nil,
         rawFields: [String: String] = [:],
-        candidates: [LookupCandidate] = [],
+        candidates: [MatchCandidate] = [],
         status: ReviewRowStatus = .pending
     ) {
         self.rowKey = rowKey
@@ -184,7 +184,7 @@ public enum ReviewListCodec {
             }
         }
 
-        var candidates: [LookupCandidate] = []
+        var candidates: [MatchCandidate] = []
         if let candidateNodes = node["candidates"]?.listItems {
             candidates = try candidateNodes.map(decodeCandidate)
         }
@@ -200,7 +200,7 @@ public enum ReviewListCodec {
         )
     }
 
-    private static func decodeCandidate(_ node: YAMLSubset.Node) throws -> LookupCandidate {
+    private static func decodeCandidate(_ node: YAMLSubset.Node) throws -> MatchCandidate {
         guard let typeRaw = node["type"]?.stringValue, let type = ItemType(rawValue: typeRaw) else {
             throw ReviewListError.invalidFormat("invalid candidate type")
         }
@@ -237,7 +237,7 @@ public enum ReviewListCodec {
             }
         }
 
-        return LookupCandidate(
+        return MatchCandidate(
             type: type,
             title: title,
             creator: creator,

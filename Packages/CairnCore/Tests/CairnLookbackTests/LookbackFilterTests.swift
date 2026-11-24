@@ -84,7 +84,7 @@ final class LookbackFilterTests: XCTestCase {
         )
 
         let pieces: [Piece] = [
-            // Nov 10: 4 pieces total (3 from economist.com/youtube, 1 from herbert.example)
+            // Nov 10: 4 pieces total (economist.com, youtube.com, npr.org)
             Piece(id: "p1", title: "World Economy", sourceURL: URL(string: "https://economist.com/1"), kind: .article, finishedAt: CalendarDate(year: 2026, month: 11, day: 10), origin: .clippings(noteURL)),
             Piece(id: "p2", title: "Markets Weekly", sourceURL: URL(string: "https://economist.com/2"), kind: .article, finishedAt: CalendarDate(year: 2026, month: 11, day: 10), origin: .clippings(noteURL)),
             Piece(id: "p3", title: "Dune Analysis", sourceURL: URL(string: "https://youtube.com/watch?v=1"), kind: .video, finishedAt: CalendarDate(year: 2026, month: 11, day: 10), origin: .clippings(noteURL)),
@@ -120,14 +120,19 @@ final class LookbackFilterTests: XCTestCase {
         XCTAssertEqual(noPieces.month(11)?.kindSplit, PieceKindSplit())
         XCTAssertEqual(noPieces.month(11)?.topSites, [])
 
-        // 3. Query matching creator ("herbert") -> matches Dune + Dune Messiah (via creator), 0 pieces
+        // 3. Search covers titles and sites only, never creators (spec §9): "herbert" matches nothing
         let creatorFilter = LookbackFilter(yearChoice: .year(2026), query: "  HeRbErT ")
         let creatorYear = LookbackBuilder.buildYear(2026, from: items, pieces: pieces, filter: creatorFilter, today: today)
-        XCTAssertEqual(creatorYear.totalCompletionCount, 1)
-        XCTAssertEqual(creatorYear.day(CalendarDate(year: 2026, month: 11, day: 10))?.completions.map(\.itemTitle), ["Dune"])
+        XCTAssertEqual(creatorYear.totalCompletionCount, 0)
         XCTAssertEqual(creatorYear.totalPieceCount, 0)
-        XCTAssertEqual(creatorYear.undatedCompletions.map(\.itemTitle), ["Dune Messiah"])
+        XCTAssertEqual(creatorYear.undatedCompletions, [])
         XCTAssertEqual(creatorYear.undatedPieces, [])
+
+        // A title query still finds completions, case-insensitively
+        let titleFilter = LookbackFilter(yearChoice: .year(2026), query: " dune ")
+        let titleYear = LookbackBuilder.buildYear(2026, from: items, pieces: pieces, filter: titleFilter, today: today)
+        XCTAssertEqual(titleYear.day(CalendarDate(year: 2026, month: 11, day: 10))?.completions.map(\.itemTitle), ["Dune"])
+        XCTAssertEqual(titleYear.undatedCompletions.map(\.itemTitle), ["Dune Messiah"])
 
         // 4. Query matching piece site ("economist") -> recomputes shadeLevel relative to filtered busiest day (Nov 12 = 2, Nov 10 = 2, Nov 14 = 1 -> 0.5), kindSplit, topSites, undatedPieces
         let siteFilter = LookbackFilter(yearChoice: .year(2026), query: "economist")

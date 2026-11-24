@@ -56,7 +56,16 @@ public struct Piece: Identifiable, Hashable, Codable, Sendable {
     public var site: String
     public var kind: PieceKind
     public var finishedAt: CalendarDate?
-    public var origin: PieceOrigin
+    /// Every source the piece was read from, preferred first. A piece in both Clippings and Deepwell keeps both.
+    public var origins: [PieceOrigin]
+
+    /// The preferred source: Deepwell when the piece is in both.
+    public var origin: PieceOrigin { origins[0] }
+
+    /// The sources' names for display, such as "Deepwell, Clippings".
+    public var sourceNames: String {
+        origins.map(\.sourceName).joined(separator: ", ")
+    }
 
     public init(
         id: String,
@@ -73,19 +82,12 @@ public struct Piece: Identifiable, Hashable, Codable, Sendable {
         self.site = site ?? Self.normalizedSite(for: sourceURL)
         self.kind = kind
         self.finishedAt = finishedAt
-        self.origin = origin
+        self.origins = [origin]
     }
 
     /// Extracts a lowercased host without a leading `www.`, or `"(no link)"` when absent.
     public static func normalizedSite(for url: URL?) -> String {
-        guard let rawHost = url?.host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !rawHost.isEmpty else {
-            return noLinkSite
-        }
-        if rawHost.hasPrefix("www.") {
-            let stripped = String(rawHost.dropFirst(4))
-            return stripped.isEmpty ? noLinkSite : stripped
-        }
-        return rawHost
+        let host = url?.host.map(SiteHost.normalize) ?? ""
+        return host.isEmpty ? noLinkSite : host
     }
 }

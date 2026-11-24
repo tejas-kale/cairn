@@ -18,14 +18,10 @@ enum FolderPickers {
     @discardableResult
     static func chooseDeepwellFolder(model: AppModel) -> Bool {
         let panel = folderPanel(title: "Choose Deepwell Library Folder")
-        if let currentURL = model.deepwellFolderURL {
-            panel.directoryURL = currentURL
-        } else {
-            let defaultURL = BookmarkStore.makeDefaultDeepwellURL()
-            if FileManager.default.fileExists(atPath: defaultURL.path) {
-                panel.directoryURL = defaultURL
-            }
-        }
+        // The default, iCloud Drive › Deepwell, still needs the owner's grant, so the panel starts there.
+        // The sandbox may not see that folder before it is granted, so the panel (which runs outside the
+        // sandbox) decides whether it exists, and opens its usual folder when it does not.
+        panel.directoryURL = model.deepwellFolderURL ?? BookmarkStore.makeDefaultDeepwellURL()
         guard panel.runModal() == .OK, let url = panel.url else { return false }
         model.setDeepwellFolder(url)
         return true

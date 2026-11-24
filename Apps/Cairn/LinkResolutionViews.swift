@@ -296,7 +296,7 @@ struct SendToDeepwellView: View {
 }
 
 struct CandidateRow: View {
-    let candidate: LookupCandidate
+    let candidate: MatchCandidate
     let coverCache: CoverCache
     let actionTitle: String
     let onSelect: () -> Void

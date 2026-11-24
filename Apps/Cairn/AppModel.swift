@@ -62,13 +62,11 @@ final class AppModel {
 
     private(set) var phase: Phase = .opening
     private(set) var snapshot = LibrarySnapshot(items: [], queueOrder: [], config: .default)
+    /// Pieces from Clippings and Deepwell, merged (spec §8).
     private(set) var pieces: [Piece] = []
-    private(set) var clippingsFolderURL: URL
-    private(set) var isUsingCustomClippingsBookmark: Bool
-    private(set) var clippingsStatusMessage: String?
-    private(set) var deepwellFolderURL: URL?
-    private(set) var isUsingCustomDeepwellBookmark: Bool
-    private(set) var deepwellStatusMessage: String?
+    /// Set in `init`, once `self` can be captured.
+    private(set) var clippings: PieceFolderSource!
+    private(set) var deepwell: PieceFolderSource!
     private(set) var errorMessage: String?
     var selectedSection: SidebarSection = .queue
     var queuePath: [UUID] = []
@@ -97,21 +95,11 @@ final class AppModel {
     private let bookmarkStore = BookmarkStore()
     private var libraryStore: LibraryStore?
     private var watcher: LibraryWatcher?
-    private var clippingsWatcher: ClippingsWatcher?
-    private var clippingsAccess: SecurityScopedAccess?
-    private var watchedClippingsURL: URL?
-    private var deepwellWatcher: DeepwellWatcher?
-    private var deepwellAccess: SecurityScopedAccess?
-    private var watchedDeepwellURL: URL?
-    private var clippingsPieces: [Piece] = []
-    private var deepwellPieces: [Piece] = []
     private var identityObserver: NSObjectProtocol?
     private var activeObserver: NSObjectProtocol?
     private var opening = false
     private var isRefreshingTMDB = false
     private var reloadTask: Task<Void, Never>?
-    private var clippingsReloadTask: Task<Void, Never>?
-    private var deepwellReloadTask: Task<Void, Never>?
     private var pendingSharedURLs: [URL] = []
     private let deadlineScheduler: DeadlineReminderScheduler
     private var pendingOpenItemID: UUID?
@@ -176,12 +164,6 @@ final class AppModel {
 
     init(deadlineScheduler: DeadlineReminderScheduler = DeadlineReminderScheduler()) {
         self.deadlineScheduler = deadlineScheduler
-        let resolvedClippings = bookmarkStore.resolveClippings()
-        self.clippingsFolderURL = resolvedClippings.url
-        self.isUsingCustomClippingsBookmark = resolvedClippings.isCustomBookmark
-        let resolvedDeepwell = bookmarkStore.resolveDeepwell()
-        self.deepwellFolderURL = resolvedDeepwell?.url
-        self.isUsingCustomDeepwellBookmark = resolvedDeepwell?.isCustomBookmark ?? false
 
         let limiter = RateLimiter()
         self.rateLimiter = limiter
@@ -209,6 +191,19 @@ final class AppModel {
             podcast: podcastClient,
             rateLimiter: limiter
         )
+
+        clippings = makePieceFolderSource(PieceFolderSource.Kind(
+            bookmarkKey: .clippings,
+            read: { try ClippingsReader.readAll(in: $0, siteLists: $1) },
+            noPermissionMessage: "Choose the Clippings folder in Settings to grant read access.",
+            readFailurePrefix: "Could not read Clippings"
+        ))
+        deepwell = makePieceFolderSource(PieceFolderSource.Kind(
+            bookmarkKey: .deepwell,
+            read: { try DeepwellReader.readAll(in: $0, siteLists: $1) },
+            noPermissionMessage: "Choose Deepwell's library folder in Settings to grant read access.",
+            readFailurePrefix: "Could not read Deepwell library"
+        ))
 
         identityObserver = NotificationCenter.default.addObserver(
             forName: .NSUbiquityIdentityDidChange,
@@ -352,8 +347,7 @@ final class AppModel {
                 snapshot = snap
                 pendingReviewLists = pending
                 startWatcher(at: loc)
-                loadClippings()
-                loadDeepwell()
+                loadPieceFolders()
                 drainShareInbox()
                 reconcileDeadlineReminders()
                 if firstRunGuide == nil, FirstRunGuide.shouldShow(for: snap.config) {
@@ -393,8 +387,7 @@ final class AppModel {
                     self.errorMessage = nil
                 }
                 if snap.config.siteLists != previousSiteLists {
-                    self.loadClippings()
-                    self.loadDeepwell()
+                    self.loadPieceFolders()
                 }
                 self.reconcileDeadlineReminders()
                 if triggerTMDBRefresh {
@@ -461,7 +454,7 @@ final class AppModel {
         lessonsCount: Int?,
         action: AddAction = .queue(.bottom)
     ) async {
-        let candidate = LookupCandidate.course(
+        let candidate = MatchCandidate.course(
             url: url,
             title: title,
             imageURL: imageURL,
@@ -470,17 +463,11 @@ final class AppModel {
         await addCandidate(candidate, action: action)
     }
 
-    func addCandidate(_ candidate: LookupCandidate, action: AddAction = .queue(.bottom)) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+    func addCandidate(_ candidate: MatchCandidate, action: AddAction = .queue(.bottom)) async {
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
-            if let coverURL = hydrated.coverURL {
-                let cache = coverCache
-                Task { _ = try? await cache.data(for: coverURL) }
-            }
+            prefetchCover(hydrated.coverURL)
             var item = hydrated.makeItem(added: .today())
             try applyAddAction(action, to: &item)
             try libraryStore.addItem(
@@ -494,17 +481,11 @@ final class AppModel {
         }
     }
 
-    func applyMatch(_ candidate: LookupCandidate, to existing: StoredItem) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+    func applyMatch(_ candidate: MatchCandidate, to existing: StoredItem) async {
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
-            if let coverURL = hydrated.coverURL {
-                let cache = coverCache
-                Task { _ = try? await cache.data(for: coverURL) }
-            }
+            prefetchCover(hydrated.coverURL)
             let updatedItem = hydrated.applyingMatch(to: existing.item)
             let updatedDoc = ItemDocument(item: updatedItem, body: existing.document.body)
             try libraryStore.updateItem(updatedDoc, at: existing.url)
@@ -522,10 +503,7 @@ final class AppModel {
         creator: String?,
         action: AddAction = .queue(.bottom)
     ) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else { return }
         let cleanCreator = creator?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -577,10 +555,7 @@ final class AppModel {
     }
 
     func deleteItem(_ stored: StoredItem, undoManager: UndoManager?) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let record = try ItemDeleter(libraryStore: libraryStore).delete(stored)
             snapshot.items.removeAll { $0.id == stored.id }
@@ -601,10 +576,7 @@ final class AppModel {
     }
 
     private func restoreDeletedItem(_ record: DeletedItemUndoRecord, undoManager: UndoManager?) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let restored = try ItemDeleter(libraryStore: libraryStore).restore(record)
             if !snapshot.items.contains(where: { $0.id == restored.id }) {
@@ -631,10 +603,7 @@ final class AppModel {
     }
 
     func clearIgnoredIDs() {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             try ItemDeleter(libraryStore: libraryStore).clearIgnoredIDs()
             snapshot.config.ignoredIDs = [:]
@@ -645,180 +614,45 @@ final class AppModel {
         }
     }
 
-    func setClippingsFolder(_ url: URL) {
-        let tempAccess = url.startAccessingSecurityScopedResource()
-        defer {
-            if tempAccess { url.stopAccessingSecurityScopedResource() }
-        }
-        do {
-            try bookmarkStore.saveBookmark(for: url, key: .clippings)
-            resetClippingsWatcherAndAccess()
-            loadClippings()
-        } catch {
-            clippingsStatusMessage = "Could not save folder permission: \(error.localizedDescription)"
-        }
+    // MARK: - Piece Folders
+
+    var clippingsFolderURL: URL { clippings.folderURL ?? bookmarkStore.defaultClippingsURL }
+    var isUsingCustomClippingsBookmark: Bool { clippings.isUsingCustomBookmark }
+    var clippingsStatusMessage: String? { clippings.statusMessage }
+    var deepwellFolderURL: URL? { deepwell.folderURL }
+    var isUsingCustomDeepwellBookmark: Bool { deepwell.isUsingCustomBookmark }
+    var deepwellStatusMessage: String? { deepwell.statusMessage }
+
+    func setClippingsFolder(_ url: URL) { clippings.setFolder(url) }
+    func resetClippingsFolderToDefault() { clippings.clearFolder() }
+    func setDeepwellFolder(_ url: URL) { deepwell.setFolder(url) }
+    func clearDeepwellFolder() { deepwell.clearFolder() }
+
+    private func makePieceFolderSource(_ kind: PieceFolderSource.Kind) -> PieceFolderSource {
+        PieceFolderSource(
+            kind: kind,
+            bookmarkStore: bookmarkStore,
+            siteLists: { [weak self] in self?.snapshot.config.siteLists ?? .default },
+            onPiecesChange: { [weak self] in self?.mergePieces() }
+        )
     }
 
-    func resetClippingsFolderToDefault() {
-        bookmarkStore.clearBookmark(for: .clippings)
-        resetClippingsWatcherAndAccess()
-        loadClippings()
+    private func mergePieces() {
+        pieces = PieceMerger.merge(clippings?.pieces ?? [], deepwell?.pieces ?? [])
     }
 
-    func setDeepwellFolder(_ url: URL) {
-        let tempAccess = url.startAccessingSecurityScopedResource()
-        defer {
-            if tempAccess { url.stopAccessingSecurityScopedResource() }
-        }
-        do {
-            try bookmarkStore.saveBookmark(for: url, key: .deepwell)
-            resetDeepwellWatcherAndAccess()
-            loadDeepwell()
-        } catch {
-            deepwellStatusMessage = "Could not save folder permission: \(error.localizedDescription)"
-        }
-    }
-
-    func clearDeepwellFolder() {
-        deepwellReloadTask?.cancel()
-        bookmarkStore.clearBookmark(for: .deepwell)
-        resetDeepwellWatcherAndAccess()
-        deepwellFolderURL = nil
-        isUsingCustomDeepwellBookmark = false
-        deepwellStatusMessage = nil
-        deepwellPieces = []
-        pieces = PieceMerger.merge(clippingsPieces, deepwellPieces)
+    private func loadPieceFolders() {
+        clippings.load()
+        deepwell.load()
     }
 
     func updateSiteLists(_ siteLists: SiteLists) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
+        guard let libraryStore = openLibraryStore() else { return }
+        guard saveConfig(in: libraryStore, failureMessage: "Could not save site lists", { $0.siteLists = siteLists }) else {
             return
         }
-        var updatedConfig = snapshot.config
-        updatedConfig.siteLists = siteLists
-        do {
-            try libraryStore.configStore.save(updatedConfig)
-            snapshot.config = updatedConfig
-            errorMessage = nil
-            loadClippings()
-            loadDeepwell()
-        } catch {
-            errorMessage = "Could not save site lists: \(error.localizedDescription)"
-        }
-    }
-
-    func loadClippings() {
-        clippingsReloadTask?.cancel()
-        let resolved = bookmarkStore.resolveClippings()
-        clippingsFolderURL = resolved.url
-        isUsingCustomClippingsBookmark = resolved.isCustomBookmark
-
-        if watchedClippingsURL != resolved.url {
-            resetClippingsWatcherAndAccess()
-            clippingsAccess = resolved.startAccessing()
-            watchedClippingsURL = resolved.url
-            startClippingsWatcher(at: resolved.url)
-        }
-
-        let siteLists = snapshot.config.siteLists
-        clippingsReloadTask = Task { @MainActor [weak self] in
-            let result: Result<[Piece], Error> = await Task.detached {
-                Result { try ClippingsReader.readAll(in: resolved.url, siteLists: siteLists) }
-            }.value
-            guard let self, !Task.isCancelled else { return }
-            switch result {
-            case .success(let loaded):
-                self.clippingsPieces = loaded
-                self.clippingsStatusMessage = nil
-            case .failure(let error as CocoaError) where error.code == .fileReadNoPermission:
-                self.clippingsPieces = []
-                self.clippingsStatusMessage = "Choose the Clippings folder in Settings to grant read access."
-            case .failure(let error as CocoaError) where error.code == .fileReadNoSuchFile:
-                self.clippingsPieces = []
-                self.clippingsStatusMessage = "Folder not found: \(resolved.url.path)"
-            case .failure(let error):
-                self.clippingsPieces = []
-                self.clippingsStatusMessage = "Could not read Clippings: \(error.localizedDescription)"
-            }
-            self.pieces = PieceMerger.merge(self.clippingsPieces, self.deepwellPieces)
-        }
-    }
-
-    func loadDeepwell() {
-        deepwellReloadTask?.cancel()
-        guard let resolved = bookmarkStore.resolveDeepwell() else {
-            resetDeepwellWatcherAndAccess()
-            deepwellFolderURL = nil
-            isUsingCustomDeepwellBookmark = false
-            deepwellStatusMessage = nil
-            deepwellPieces = []
-            pieces = PieceMerger.merge(clippingsPieces, deepwellPieces)
-            return
-        }
-
-        deepwellFolderURL = resolved.url
-        isUsingCustomDeepwellBookmark = resolved.isCustomBookmark
-
-        if watchedDeepwellURL != resolved.url {
-            resetDeepwellWatcherAndAccess()
-            deepwellAccess = resolved.startAccessing()
-            watchedDeepwellURL = resolved.url
-            startDeepwellWatcher(at: resolved.url)
-        }
-
-        let siteLists = snapshot.config.siteLists
-        deepwellReloadTask = Task { @MainActor [weak self] in
-            let result: Result<[Piece], Error> = await Task.detached {
-                Result { try DeepwellReader.readAll(in: resolved.url, siteLists: siteLists) }
-            }.value
-            guard let self, !Task.isCancelled else { return }
-            switch result {
-            case .success(let loaded):
-                self.deepwellPieces = loaded
-                self.deepwellStatusMessage = nil
-            case .failure(let error as CocoaError) where error.code == .fileReadNoPermission:
-                self.deepwellPieces = []
-                self.deepwellStatusMessage = "Choose Deepwell's library folder in Settings to grant read access."
-            case .failure(let error as CocoaError) where error.code == .fileReadNoSuchFile:
-                self.deepwellPieces = []
-                self.deepwellStatusMessage = "Folder not found: \(resolved.url.path)"
-            case .failure(let error):
-                self.deepwellPieces = []
-                self.deepwellStatusMessage = "Could not read Deepwell library: \(error.localizedDescription)"
-            }
-            self.pieces = PieceMerger.merge(self.clippingsPieces, self.deepwellPieces)
-        }
-    }
-
-    private func resetClippingsWatcherAndAccess() {
-        clippingsWatcher?.stop()
-        clippingsWatcher = nil
-        clippingsAccess?.stop()
-        clippingsAccess = nil
-        watchedClippingsURL = nil
-    }
-
-    private func startClippingsWatcher(at url: URL) {
-        clippingsWatcher?.stop()
-        clippingsWatcher = ClippingsWatcher(url: url) { [weak self] in
-            Task { @MainActor in self?.loadClippings() }
-        }
-    }
-
-    private func resetDeepwellWatcherAndAccess() {
-        deepwellWatcher?.stop()
-        deepwellWatcher = nil
-        deepwellAccess?.stop()
-        deepwellAccess = nil
-        watchedDeepwellURL = nil
-    }
-
-    private func startDeepwellWatcher(at url: URL) {
-        deepwellWatcher?.stop()
-        deepwellWatcher = DeepwellWatcher(url: url) { [weak self] in
-            Task { @MainActor in self?.loadDeepwell() }
-        }
+        errorMessage = nil
+        loadPieceFolders()
     }
 
     // MARK: - First Run
@@ -844,14 +678,7 @@ final class AppModel {
         }
         firstRunGuide = nil
         if let libraryStore {
-            var updatedConfig = snapshot.config
-            guide.record(in: &updatedConfig)
-            do {
-                try libraryStore.configStore.save(updatedConfig)
-                snapshot.config = updatedConfig
-            } catch {
-                errorMessage = "Could not save first-run progress: \(error.localizedDescription)"
-            }
+            saveConfig(in: libraryStore, failureMessage: "Could not save first-run progress") { guide.record(in: &$0) }
         }
     }
 
@@ -884,10 +711,7 @@ final class AppModel {
     }
 
     func importGoodreadsCSV(from url: URL) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         guard !isImporting else { return }
 
         let importer = GoodreadsImporter(
@@ -909,7 +733,7 @@ final class AppModel {
         guard !isImporting else { return false }
         let panel = NSOpenPanel()
         panel.title = "Import IMDb CSVs"
-        panel.message = "Choose watchlist.csv, ratings.csv and checkins.csv (any you have), or the folder that holds them."
+        panel.message = "Choose your IMDb watchlist, ratings and check-ins CSVs (any you have), or the folder that holds them."
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
@@ -924,21 +748,48 @@ final class AppModel {
     }
 
     func importIMDbCSVs(from urls: [URL]) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         guard !isImporting else { return }
         guard let tmdbClient else {
             errorMessage = "IMDb import needs a TMDB API key to match titles."
             return
         }
 
-        let importer = IMDbImporter(libraryStore: libraryStore, tmdbClient: tmdbClient)
-        await runImport(serviceName: "IMDb", libraryRoot: libraryStore.root) { onProgress in
+        let export: IMDbExport
+        do {
             let accessed = urls.filter { $0.startAccessingSecurityScopedResource() }
             defer { accessed.forEach { $0.stopAccessingSecurityScopedResource() } }
-            return try await importer.importFiles(at: urls, onProgress: onProgress)
+            let files = try IMDbExport.readFiles(from: urls)
+            var choices: [URL: IMDbFileKind] = [:]
+            for file in files where file.classification == .ambiguous {
+                if let kind = askWatchlistOrCheckins(for: file.url) {
+                    choices[file.url] = kind
+                }
+            }
+            export = try IMDbExport(files: files, choices: choices)
+        } catch {
+            errorMessage = "IMDb import failed: \(error.localizedDescription)"
+            return
+        }
+
+        let importer = IMDbImporter(libraryStore: libraryStore, tmdbClient: tmdbClient)
+        await runImport(serviceName: "IMDb", libraryRoot: libraryStore.root) { onProgress in
+            try await importer.importExport(export, onProgress: onProgress)
+        }
+    }
+
+    /// IMDb's watchlist and check-ins exports share a header, so a file with IMDb's random name needs the owner to say which.
+    private func askWatchlistOrCheckins(for url: URL) -> IMDbFileKind? {
+        let alert = NSAlert()
+        alert.messageText = "Is this your Watchlist or your Check-ins?"
+        alert.informativeText = "\(url.lastPathComponent) could be either IMDb export."
+        alert.addButton(withTitle: "Watchlist")
+        alert.addButton(withTitle: "Check-ins")
+        alert.addButton(withTitle: "Skip File")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .watchlist
+        case .alertSecondButtonReturn: return .checkins
+        default: return nil
         }
     }
 
@@ -1008,12 +859,12 @@ final class AppModel {
         }
     }
 
-    func searchBooksForImportReview(query: String) async throws -> [LookupCandidate] {
+    func searchBooksForImportReview(query: String) async throws -> [MatchCandidate] {
         try await openLibraryClient.search(query: query)
     }
 
     /// Searches the metadata source that fits the review list: Open Library for Goodreads, TMDB for IMDb.
-    func searchForImportReview(query: String, in reviewListURL: URL) async throws -> [LookupCandidate] {
+    func searchForImportReview(query: String, in reviewListURL: URL) async throws -> [MatchCandidate] {
         if reviewService(for: reviewListURL) == IMDbImporter.serviceName {
             return try await tmdbClient?.search(query: query) ?? []
         }
@@ -1022,13 +873,10 @@ final class AppModel {
 
     func resolveReviewRowWithMatch(
         _ row: ReviewRow,
-        candidate: LookupCandidate,
+        candidate: MatchCandidate,
         in reviewListURL: URL
     ) async {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             if reviewService(for: reviewListURL) == IMDbImporter.serviceName {
                 _ = try await imdbImporter(libraryStore).resolveRowWithMatch(row, candidate: candidate, in: reviewListURL)
@@ -1039,10 +887,7 @@ final class AppModel {
                 )
                 _ = try await importer.resolveRowWithMatch(row, candidate: candidate, in: reviewListURL)
             }
-            if let coverURL = candidate.coverURL {
-                let cache = coverCache
-                Task { _ = try? await cache.data(for: coverURL) }
-            }
+            prefetchCover(candidate.coverURL)
             reloadPendingReviewLists(root: libraryStore.root)
             errorMessage = nil
             refresh()
@@ -1061,10 +906,7 @@ final class AppModel {
         length: Int?,
         in reviewListURL: URL
     ) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             if reviewService(for: reviewListURL) == IMDbImporter.serviceName {
                 _ = try imdbImporter(libraryStore).resolveRowByHand(
@@ -1099,10 +941,7 @@ final class AppModel {
     }
 
     func skipReviewRow(_ row: ReviewRow, in reviewListURL: URL) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             // Skipping only marks the row in its review list, so either importer can do it.
             _ = try ReviewListStore(libraryRoot: libraryStore.root)
@@ -1209,56 +1048,41 @@ final class AppModel {
     }
 
     func updatePace(_ pace: PaceSettings) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         let sanitized = PaceSettings(
             pagesPerDay: max(1, pace.pagesPerDay),
             episodesPerDay: max(1, pace.episodesPerDay),
             lessonsPerTwoDays: max(1, pace.lessonsPerTwoDays)
         )
         guard sanitized != snapshot.config.pace else { return }
-        var updatedConfig = snapshot.config
-        updatedConfig.pace = sanitized
-        do {
-            try libraryStore.configStore.save(updatedConfig)
-            snapshot.config = updatedConfig
-            errorMessage = nil
-            reconcileDeadlineReminders()
-        } catch {
-            errorMessage = "Could not save pace settings: \(error.localizedDescription)"
+        guard saveConfig(in: libraryStore, failureMessage: "Could not save pace settings", { $0.pace = sanitized }) else {
+            return
         }
+        errorMessage = nil
+        reconcileDeadlineReminders()
     }
 
     func updateDeadlineReminders(_ settings: DeadlineReminderSettings) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         let parsed = DeadlineReminderScheduler.parseTime(settings.time)
         let sanitized = DeadlineReminderSettings(
             enabled: settings.enabled,
             time: DeadlineReminderScheduler.formatTime(hour: parsed.hour, minute: parsed.minute)
         )
         guard sanitized != snapshot.config.deadlineReminders else { return }
-        var updatedConfig = snapshot.config
-        updatedConfig.deadlineReminders = sanitized
-        do {
-            try libraryStore.configStore.save(updatedConfig)
-            snapshot.config = updatedConfig
-            errorMessage = nil
-            reconcileDeadlineReminders()
-        } catch {
-            errorMessage = "Could not save deadline reminder settings: \(error.localizedDescription)"
+        guard saveConfig(
+            in: libraryStore,
+            failureMessage: "Could not save deadline reminder settings",
+            { $0.deadlineReminders = sanitized }
+        ) else {
+            return
         }
+        errorMessage = nil
+        reconcileDeadlineReminders()
     }
 
     func queueAgain(for stored: StoredItem, placement: QueuePlacement) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let updated = try libraryStore.mutateItem(stored) { item in
                 try item.queueAgain()
@@ -1330,10 +1154,7 @@ final class AppModel {
         actionName: String,
         undoManager: UndoManager?
     ) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         let reconciledTarget = QueueEngine.reconcile(
             items: snapshot.items.map(\.item),
             queueOrder: targetOrder
@@ -1360,10 +1181,7 @@ final class AppModel {
     }
 
     private func mutate(_ stored: StoredItem, transform: (inout Item) throws -> Void) {
-        guard let libraryStore else {
-            errorMessage = "The library is still opening."
-            return
-        }
+        guard let libraryStore = openLibraryStore() else { return }
         do {
             let updated = try libraryStore.mutateItem(stored, transform: transform)
             if let index = snapshot.items.firstIndex(where: { $0.id == updated.id }) {
@@ -1378,6 +1196,41 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// The open library's store; while the library is still opening, says so and returns nil.
+    private func openLibraryStore() -> LibraryStore? {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return nil
+        }
+        return libraryStore
+    }
+
+    /// Saves a changed copy of `Cairn.yaml`'s config and keeps it; returns whether it was saved.
+    @discardableResult
+    private func saveConfig(
+        in libraryStore: LibraryStore,
+        failureMessage: String,
+        _ change: (inout CairnConfig) -> Void
+    ) -> Bool {
+        var updated = snapshot.config
+        change(&updated)
+        do {
+            try libraryStore.configStore.save(updated)
+            snapshot.config = updated
+            return true
+        } catch {
+            errorMessage = "\(failureMessage): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    /// Fetches a cover into the cache in the background, so it is ready when the item shows.
+    private func prefetchCover(_ url: URL?) {
+        guard let url else { return }
+        let cache = coverCache
+        Task { _ = try? await cache.data(for: url) }
     }
 
     private func startWatcher(at location: LibraryLocation) {

@@ -4,93 +4,6 @@ import CairnLibrary
 import CairnMetadata
 import CairnQueue
 
-public enum IMDbImportError: Error, Equatable, LocalizedError, Sendable {
-    case noRecognizedCSVFiles
-
-    public var errorDescription: String? {
-        switch self {
-        case .noRecognizedCSVFiles:
-            "No IMDb export was found. Choose watchlist.csv, ratings.csv or checkins.csv."
-        }
-    }
-}
-
-/// The CSV files of one IMDb export. Every file is optional (spec §6).
-public struct IMDbExport: Equatable, Sendable {
-    public var watchlist: String?
-    public var ratings: String?
-    public var checkins: String?
-
-    public init(watchlist: String? = nil, ratings: String? = nil, checkins: String? = nil) {
-        self.watchlist = watchlist
-        self.ratings = ratings
-        self.checkins = checkins
-    }
-
-    public var isEmpty: Bool {
-        watchlist == nil && ratings == nil && checkins == nil
-    }
-
-    /// Reads `watchlist.csv`, `ratings.csv` and `checkins.csv` from the chosen files or folders.
-    /// Other files are ignored, and any of the three may be missing.
-    public static func load(from urls: [URL], fileManager fm: FileManager = .default) throws -> IMDbExport {
-        var export = IMDbExport()
-        for url in expandFolders(urls, fileManager: fm) {
-            guard let kind = FileKind(fileName: url.lastPathComponent) else { continue }
-            let data = try CoordinatedFile.read(url)
-            guard let text = String(data: data, encoding: .utf8) else {
-                throw CSVParserError.invalidUTF8
-            }
-            switch kind {
-            case .watchlist: export.watchlist = text
-            case .ratings: export.ratings = text
-            case .checkins: export.checkins = text
-            }
-        }
-        if export.isEmpty {
-            throw IMDbImportError.noRecognizedCSVFiles
-        }
-        return export
-    }
-
-    enum FileKind {
-        case watchlist
-        case ratings
-        case checkins
-
-        init?(fileName: String) {
-            let name = fileName.lowercased()
-            guard name.hasSuffix(".csv") else { return nil }
-            let stem = String(name.dropLast(4))
-                .replacingOccurrences(of: "-", with: "")
-                .replacingOccurrences(of: "_", with: "")
-                .replacingOccurrences(of: " ", with: "")
-            // Browsers add " (1)" and the like to repeated downloads.
-            let base = stem.replacingOccurrences(of: #"\(\d+\)$"#, with: "", options: .regularExpression)
-            switch base {
-            case "watchlist": self = .watchlist
-            case "ratings": self = .ratings
-            case "checkins": self = .checkins
-            default: return nil
-            }
-        }
-    }
-
-    private static func expandFolders(_ urls: [URL], fileManager fm: FileManager) -> [URL] {
-        var result: [URL] = []
-        for url in urls {
-            var isDirectory: ObjCBool = false
-            if fm.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                let children = (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
-                result.append(contentsOf: children.sorted { $0.lastPathComponent < $1.lastPathComponent })
-            } else {
-                result.append(url)
-            }
-        }
-        return result
-    }
-}
-
 /// Imports IMDb CSV exports (`watchlist.csv`, `ratings.csv`, `checkins.csv`) into Cairn's library and
 /// `Imports/imdb-<date>.yaml` review list (spec §6).
 ///
@@ -127,6 +40,10 @@ public struct IMDbImporter: Sendable {
     }
 
     /// What one Cairn item should hold after merging every title record that points at it.
+    ///
+    /// Episode rows only ever start a series: their check-ins (or, without one, their rating) give an
+    /// in-progress attempt dated to the earliest episode check-in. They never finish the series and their
+    /// ratings are never the series' rating.
     struct TargetState {
         var isOnWatchlist = false
         var watchlistAdded: CalendarDate?
@@ -136,12 +53,14 @@ public struct IMDbImporter: Sendable {
         var rated = false
         var rating: Rating?
         var imdbID: String?
+        /// Whether any episode was checked in or rated, so the series is being watched.
+        var hasEpisodeActivity = false
+        /// The earliest day an episode was checked in, if any check-in has a day.
+        var earliestEpisodeDay: CalendarDate?
 
         init(records: [TitleRecord]) {
-            var nonEpisodeCounts: [FuzzyDate: Int] = [:]
-            var episodeDays = Set<FuzzyDate>()
+            var counts: [FuzzyDate: Int] = [:]
             var dayOrder: [FuzzyDate] = []
-            var episodeRating: Rating?
             for record in records {
                 if record.onWatchlist {
                     isOnWatchlist = true
@@ -154,30 +73,34 @@ public struct IMDbImporter: Sendable {
                     }
                 }
                 orderIndex = min(orderIndex, record.orderIndex)
+                if record.isEpisode {
+                    if !record.checkinDays.isEmpty || record.rated {
+                        hasEpisodeActivity = true
+                    }
+                    for case let .day(year, month, day) in record.checkinDays {
+                        let date = CalendarDate(year: year, month: month, day: day)
+                        if earliestEpisodeDay.map({ date < $0 }) ?? true {
+                            earliestEpisodeDay = date
+                        }
+                    }
+                    continue
+                }
                 for day in record.checkinDays {
                     if !dayOrder.contains(day) {
                         dayOrder.append(day)
                     }
-                    if record.isEpisode {
-                        episodeDays.insert(day)
-                    } else {
-                        nonEpisodeCounts[day, default: 0] += 1
-                    }
+                    counts[day, default: 0] += 1
                 }
                 rated = rated || record.rated
-                if record.isEpisode {
-                    if episodeRating == nil { episodeRating = record.rating }
-                } else {
-                    if rating == nil { rating = record.rating }
-                    if imdbID == nil { imdbID = record.tconst }
-                }
+                if rating == nil { rating = record.rating }
+                if imdbID == nil { imdbID = record.tconst }
             }
-            // A series' own rating wins over the rating of one of its episodes.
-            rating = rating ?? episodeRating
-            // Several episodes watched on one day count as one viewing of the series that day.
-            checkinCounts = dayOrder.map { day in
-                (day: day, count: max(nonEpisodeCounts[day] ?? 0, episodeDays.contains(day) ? 1 : 0))
-            }
+            checkinCounts = dayOrder.map { (day: $0, count: counts[$0] ?? 0) }
+        }
+
+        /// When the episode watch started: the earliest episode check-in, or unknown.
+        var episodeWatchStart: FuzzyDate {
+            earliestEpisodeDay.map { FuzzyDate.day($0) } ?? .unknown
         }
     }
 
@@ -205,8 +128,14 @@ public struct IMDbImporter: Sendable {
         at urls: [URL],
         onProgress: (@Sendable (ImportProgress) -> Void)? = nil
     ) async throws -> IMDbImportReport {
-        let export = try IMDbExport.load(from: urls)
-        return try await importCSVs(
+        try await importExport(try IMDbExport.load(from: urls), onProgress: onProgress)
+    }
+
+    public func importExport(
+        _ export: IMDbExport,
+        onProgress: (@Sendable (ImportProgress) -> Void)? = nil
+    ) async throws -> IMDbImportReport {
+        try await importCSVs(
             watchlist: export.watchlist,
             ratings: export.ratings,
             checkins: export.checkins,
@@ -239,10 +168,10 @@ public struct IMDbImporter: Sendable {
         report.skippedCount += unreadableRows
 
         // Resolve every title to an existing item, a new item from TMDB, or the review list.
-        var targets: [String: (existingID: UUID?, candidate: LookupCandidate?, records: [TitleRecord])] = [:]
+        var targets: [String: (existingID: UUID?, candidate: MatchCandidate?, records: [TitleRecord])] = [:]
         var targetOrder: [String] = []
         var pendingReviewRows: [ReviewRow] = []
-        var lookupCache: [String: LookupCandidate?] = [:]
+        var lookupCache: [String: MatchCandidate?] = [:]
 
         for (index, record) in records.enumerated() {
             try Task.checkCancellation()
@@ -260,7 +189,7 @@ public struct IMDbImporter: Sendable {
                 continue
             }
 
-            let candidate: LookupCandidate?
+            let candidate: MatchCandidate?
             if let cached = lookupCache[record.tconst] {
                 candidate = cached
             } else {
@@ -339,7 +268,7 @@ public struct IMDbImporter: Sendable {
     @discardableResult
     public func resolveRowWithMatch(
         _ row: ReviewRow,
-        candidate: LookupCandidate,
+        candidate: MatchCandidate,
         in reviewListURL: URL
     ) async throws -> StoredItem {
         var hydrated = candidate
@@ -399,7 +328,7 @@ public struct IMDbImporter: Sendable {
             added: state.watchlistAdded ?? today(),
             queued: state.isOnWatchlist
         )
-        _ = Self.apply(state, to: &item)
+        Self.applyToNewItem(state, to: &item)
         let stored = try libraryStore.addItem(ItemDocument(item: item, body: ""), queuePosition: .bottom)
         try reviewListStore.updateRowStatus(rowKey: row.rowKey, status: .resolved, in: reviewListURL)
         return stored
@@ -585,7 +514,7 @@ public struct IMDbImporter: Sendable {
 
     // MARK: - Matching & Merging
 
-    private func findOnTMDB(_ tconst: String) async throws -> LookupCandidate? {
+    private func findOnTMDB(_ tconst: String) async throws -> MatchCandidate? {
         guard let tmdbClient else { return nil }
         do {
             return try await tmdbClient.findByIMDbID(tconst)
@@ -601,8 +530,8 @@ public struct IMDbImporter: Sendable {
         _ record: TitleRecord,
         toTarget key: String,
         existingID: UUID?,
-        candidate: LookupCandidate?,
-        targets: inout [String: (existingID: UUID?, candidate: LookupCandidate?, records: [TitleRecord])],
+        candidate: MatchCandidate?,
+        targets: inout [String: (existingID: UUID?, candidate: MatchCandidate?, records: [TitleRecord])],
         order: inout [String]
     ) {
         if targets[key] == nil {
@@ -612,7 +541,7 @@ public struct IMDbImporter: Sendable {
         targets[key]?.records.append(record)
     }
 
-    private static func findExisting(for candidate: LookupCandidate, in items: [StoredItem]) -> StoredItem? {
+    private static func findExisting(for candidate: MatchCandidate, in items: [StoredItem]) -> StoredItem? {
         // TMDB numbers films and series separately, so a TMDB id only matches within one type.
         if let tmdb = candidate.ids["tmdb"], !tmdb.isEmpty,
            let found = items.first(where: { $0.item.type == candidate.type && $0.item.ids["tmdb"] == tmdb }) {
@@ -631,17 +560,25 @@ public struct IMDbImporter: Sendable {
         }
     }
 
-    static func makeNewItem(from candidate: LookupCandidate, state: TargetState, importDate: CalendarDate) -> Item {
+    static func makeNewItem(from candidate: MatchCandidate, state: TargetState, importDate: CalendarDate) -> Item {
         var item = candidate.makeItem(
             added: state.watchlistAdded ?? importDate,
             queued: state.isOnWatchlist
         )
-        _ = apply(state, to: &item)
+        applyToNewItem(state, to: &item)
         return item
     }
 
-    /// Adds what the import knows and the item lacks. Never replaces a rating, never re-queues,
-    /// and never adds an attempt the item already has, so running the same import again changes nothing.
+    /// Fills a new item from the import. A new item that was watched is not queued, even if it is on the watchlist.
+    static func applyToNewItem(_ state: TargetState, to item: inout Item) {
+        apply(state, to: &item)
+        if !item.attempts.isEmpty {
+            item.queued = false
+        }
+    }
+
+    /// Adds what the import knows and the item lacks. Never replaces a rating, never changes whether the item
+    /// is queued, and never adds an attempt the item already has, so running the same import again changes nothing.
     @discardableResult
     static func apply(_ state: TargetState, to item: inout Item) -> Bool {
         var didChange = false
@@ -662,7 +599,8 @@ public struct IMDbImporter: Sendable {
             }
         }
         // A rated title was watched at least once, on a day IMDb does not record. Date Rated is not a watch date.
-        if state.rated, state.checkinCounts.isEmpty,
+        // Watched episodes mean the series is under way instead.
+        if state.rated, state.checkinCounts.isEmpty, !state.hasEpisodeActivity,
            item.openAttemptIndex == nil,
            !item.attempts.contains(where: { $0.outcome == .finished }) {
             newAttempts.append(Attempt(start: .unknown, end: .unknown, outcome: .finished, origin: .imdb))
@@ -672,10 +610,33 @@ public struct IMDbImporter: Sendable {
             // Keep an open attempt last, so the owner's current watch stays current.
             let insertAt = item.openAttemptIndex ?? item.attempts.endIndex
             item.attempts.insert(contentsOf: newAttempts, at: insertAt)
-            item.queued = false
+            didChange = true
+        }
+        if state.hasEpisodeActivity, applyEpisodeWatch(startingOn: state.episodeWatchStart, to: &item) {
             didChange = true
         }
         return didChange
+    }
+
+    /// Starts the series' current watch on `start`, or moves an open watch's start back to it.
+    /// Adds nothing once a watch from that start exists, even if the owner has since finished or dropped it.
+    private static func applyEpisodeWatch(startingOn start: FuzzyDate, to item: inout Item) -> Bool {
+        if let open = item.openAttemptIndex {
+            guard case .day(let y, let m, let d) = start else { return false }
+            let startDate = CalendarDate(year: y, month: m, day: d)
+            if case .day(let oy, let om, let od) = item.attempts[open].start,
+               CalendarDate(year: oy, month: om, day: od) <= startDate {
+                return false
+            }
+            item.attempts[open].start = start
+            return true
+        }
+        let alreadyImported = item.attempts.contains {
+            $0.start == start && ($0.origin == .imdb || start != .unknown)
+        }
+        guard !alreadyImported else { return false }
+        item.attempts.append(Attempt(start: start, origin: .imdb))
+        return true
     }
 
     private func orderNewlyQueuedAtBottom(_ newlyQueued: [(state: TargetState, id: UUID)]) throws {
