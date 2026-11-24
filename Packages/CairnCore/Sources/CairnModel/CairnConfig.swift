@@ -35,8 +35,8 @@ public struct SiteLists: Hashable, Codable, Sendable {
     public var deepwellOnly: [String]
 
     public init(
-        video: [String] = ["youtube.com"],
-        episode: [String] = ["liberopodcast.com", "pushkin.fm"],
+        video: [String] = ["youtube.com", "youtu.be"],
+        episode: [String] = ["liberopodcast.com", "pushkin.fm", "npr.org"],
         deepwellOnly: [String] = []
     ) {
         self.video = video
