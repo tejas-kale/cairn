@@ -32,6 +32,14 @@ _Avoid_: Edition, medium
 
 ## Adding items
 
+**Library**:
+Cairn's own folder of items, one file per item, kept in iCloud Drive › Cairn. Deepwell's library and the Clippings folder are sources Cairn reads, not part of its library.
+_Avoid_: Database, vault, collection
+
+**Origin**:
+Where an attempt or rating came from: entered in Cairn, or imported from Goodreads or IMDb.
+_Avoid_: Source (that means the link to a work's page online)
+
 **Match**:
 The work in a metadata source (Open Library, TMDB, MusicBrainz or a podcast feed) that an item is tied to. A hand-entered item has no match.
 _Avoid_: Lookup result, link
