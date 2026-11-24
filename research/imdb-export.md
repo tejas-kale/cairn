@@ -66,14 +66,14 @@ Position,Const,Created,Modified,Description,Title,Original Title,URL,Title Type,
 - Rating, reviewing or checking in to a title also adds it to the private "Your watch history" page (same two sources, confirmed).
 - **It cannot be exported.** Asked for a CSV export, IMDb staff replied only "We will assess your request" (same announcement thread, confirmed). Neither FAQ mentions an export.
 - **It needs no viewing date.** Marking a title watched is done "without needing to know when they watched it" (IMDb employee, [difference between watch history and check ins](https://community-imdb.sprinklr.com/conversations/imdbcom/difference-between-watch-history-and-check-ins/68e4752653b7872ee1bda1d0)) (confirmed). Watch history can be sorted by date watched ([Introducing Watched Search Filters](https://community-imdb.sprinklr.com/conversations/imdbcom/introducing-watched-search-filters/69dd02e4f456cd179ebf5a66)) (confirmed), but that date appears to be the day the title was marked, not a date the user chose (unconfirmed).
-- A title can be marked watched once only, so Watched has no rewatches (secondary: forum replies by volunteer moderators).
+- Watched appears to hold one entry per title, so it has no rewatches. Staff point users to check-ins for repeat viewings (same thread, confirmed).
 - Users who only mark titles watched, without rating them, will get nothing for those titles from any export.
 
 ### TV series and episodes
 
 - `Title Type` uses display names such as `Movie`, `TV Series`, `TV Mini Series`, `TV Episode`, `TV Movie`, `TV Special`, `TV Short` and `Video` (secondary: [IMDB-Trakt-Syncer](https://github.com/RileyXX/IMDB-Trakt-Syncer/blob/HEAD/IMDBTraktSyncer/imdbData.py)). The datasets use different values (`movie`, `tvSeries`, `tvEpisode`), so map both.
 - Users can rate single episodes or the whole series, and "a TV series rating is not the weighted average of the ratings of individual episodes" ([Ratings FAQ](https://help.imdb.com/article/imdb/track-movies-tv/ratings-faq/G67Y87TFYYP6TWAV)) (confirmed). Episodes can also be added to lists by their id ([Lists FAQ](https://help.imdb.com/article/imdb/track-movies-tv/lists-faq/GNQMN47VZSE7KW38)) and checked in ([Check-ins FAQ](https://help.imdb.com/article/imdb/track-movies-tv/check-ins-faq/GG59ELYW45FMC7J3)) (both confirmed).
-- **An episode row does not name its series.** The header has no parent id. Cairn can find the series from IMDb's free `title.episode` dataset, which maps each episode `tconst` to a `parentTconst`, `seasonNumber` and `episodeNumber` ([IMDb Non-Commercial Datasets](https://data.imdb.com/non-commercial-datasets/)) (confirmed). That file is about 50 MB compressed, so Cairn's metadata source (TMDB's find-by-IMDb-id, for example) may be the simpler route. How an episode's `Title` reads in the export is not checked.
+- **An episode row does not name its series.** The header has no parent id. Cairn can find the series from IMDb's free `title.episode` dataset, which maps each episode `tconst` to a `parentTconst`, `seasonNumber` and `episodeNumber` ([IMDb Non-Commercial Datasets](https://data.imdb.com/non-commercial-datasets/)) (confirmed). Cairn's metadata source (TMDB's find-by-IMDb-id, for example) may be the simpler route. How an episode's `Title` reads in the export is not checked.
 
 ### Identifiers
 
