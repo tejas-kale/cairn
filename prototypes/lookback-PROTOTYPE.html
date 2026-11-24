@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE · Cairn look-back variants</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Plan: four structurally different look-back views, switchable with ?variant=A|B|C|D and the bottom bar (or ← →).
+     Sub-shape B (no app exists yet): a mock Cairn window hosts the variants. Data is synthetic but shaped like the real thing. Nothing is saved. -->
+<style>
+  :root { --ink:#1d2228; --muted:#6a737d; --line:#e4e7eb; --bg:#f4f5f7; --win:#fff; --side:#eef0f3; --accent:#2f6f5e; --accent-soft:#e6f1ed; --piece:#8a94a0; --warn:#a4501b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; color:var(--ink); background:var(--bg); }
+  .window { margin:18px auto 90px; max-width:1240px; height:calc(100vh - 120px); min-height:640px; background:var(--win); border:1px solid #d5d9de; border-radius:12px; overflow:hidden; display:grid; grid-template-columns:190px 1fr; box-shadow:0 8px 30px rgba(0,0,0,.07); }
+  .side { background:var(--side); border-right:1px solid var(--line); padding:14px 10px; }
+  .lights { display:flex; gap:7px; margin:0 0 18px 4px; } .lights i { width:12px; height:12px; border-radius:50%; background:#d6d9dd; display:block; }
+  .side .nav div { padding:6px 10px; border-radius:7px; color:#3d4650; margin-bottom:2px; }
+  .side .nav div.on { background:#dfe3e8; font-weight:600; color:var(--ink); }
+  .side .small { font-size:12px; color:var(--muted); margin:18px 10px 6px; text-transform:uppercase; letter-spacing:.04em; }
+  .main { display:flex; flex-direction:column; min-height:0; }
+  .toolbar { display:flex; gap:10px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .toolbar h1 { font-size:16px; margin:0 12px 0 0; }
+  .chip { border:1px solid var(--line); background:#fff; padding:3px 9px; border-radius:12px; font-size:12.5px; cursor:pointer; user-select:none; }
+  .chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .chip.piece.on { background:var(--piece); border-color:var(--piece); }
+  input[type=search] { border:1px solid var(--line); border-radius:7px; padding:4px 9px; font:inherit; font-size:13px; width:190px; }
+  select { font:inherit; font-size:12.5px; border:1px solid var(--line); border-radius:6px; padding:2px 4px; background:#fff; }
+  .content { flex:1; overflow:auto; padding:16px 20px 40px; }
+  .muted { color:var(--muted); }
+  .proto { font-size:11px; font-weight:600; color:var(--warn); background:#fbeee4; padding:2px 8px; border-radius:10px; }
+  /* Covers */
+  .cover { width:62px; height:92px; border-radius:4px; color:#fff; font-size:10px; line-height:1.2; padding:6px 5px; display:flex; align-items:flex-end; overflow:hidden; box-shadow:inset 0 0 0 1px rgba(0,0,0,.08); flex:none; font-weight:600; text-shadow:0 1px 2px rgba(0,0,0,.25); }
+  .cover.sq { height:62px; }
+  .tile { width:78px; font-size:11.5px; }
+  .tile .t { margin-top:4px; line-height:1.25; max-height:2.5em; overflow:hidden; }
+  .tile .m { color:var(--muted); font-size:10.5px; }
+  .tiles { display:flex; flex-wrap:wrap; gap:12px 10px; }
+  .tag { display:inline-block; font-size:10.5px; padding:0 6px; border-radius:8px; background:#eef0f3; color:#46505b; }
+  .orig { font-size:10px; color:var(--muted); }
+  /* A: timeline */
+  .A-wrap { display:grid; grid-template-columns:70px 1fr; gap:18px; }
+  .A-years { position:sticky; top:0; align-self:start; display:flex; flex-direction:column; gap:2px; font-size:12.5px; }
+  .A-years a { color:var(--muted); text-decoration:none; padding:2px 6px; border-radius:5px; cursor:pointer; }
+  .A-years a:hover { background:var(--side); color:var(--ink); }
+  .A-year { font-size:20px; font-weight:700; margin:22px 0 4px; }
+  .A-month { border-top:1px solid var(--line); padding:12px 0; display:grid; grid-template-columns:110px 1fr; gap:14px; }
+  .A-month h3 { margin:0; font-size:13.5px; } .A-month .sub { font-size:11.5px; color:var(--muted); }
+  .A-pieces { margin-top:10px; font-size:12.5px; color:var(--muted); display:flex; align-items:center; gap:8px; }
+  .bar { height:6px; border-radius:3px; background:#d7dbe0; display:inline-flex; overflow:hidden; }
+  .bar i { display:block; height:100%; }
+  .plist { margin-top:8px; columns:2; column-gap:22px; font-size:12px; }
+  .plist div { break-inside:avoid; padding:2px 0; border-bottom:1px dotted var(--line); }
+  .linkish { color:var(--accent); cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+  /* B: year in review */
+  .B-years { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:16px; }
+  .B-hero { display:grid; grid-template-columns:repeat(7, 1fr); gap:10px; margin-bottom:18px; }
+  .B-stat { border:1px solid var(--line); border-radius:9px; padding:10px 12px; }
+  .B-stat b { font-size:24px; display:block; } .B-stat span { font-size:12px; color:var(--muted); }
+  .B-stat.piece b { color:var(--piece); }
+  .B-chart { display:grid; grid-template-columns:repeat(12, 1fr); gap:8px; align-items:end; height:150px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+  .B-col { display:flex; flex-direction:column; justify-content:flex-end; align-items:center; height:100%; gap:3px; }
+  .B-col .it { width:60%; background:var(--accent); border-radius:3px 3px 0 0; }
+  .B-col .pc { font-size:10.5px; color:var(--piece); }
+  .B-months { display:grid; grid-template-columns:repeat(12, 1fr); gap:8px; font-size:11px; color:var(--muted); text-align:center; margin:4px 0 20px; }
+  .B-grid { display:grid; grid-template-columns: 2fr 1fr; gap:24px; }
+  .B-shelf h4 { margin:16px 0 8px; font-size:13px; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--muted); font-weight:500; }
+  /* C: shelves */
+  .C-tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:14px; }
+  .C-tabs div { padding:7px 12px; cursor:pointer; border-bottom:2px solid transparent; color:var(--muted); }
+  .C-tabs div.on { color:var(--ink); border-color:var(--ink); font-weight:600; }
+  .C-div { font-size:13px; font-weight:700; margin:18px 0 8px; color:#3d4650; }
+  .C-table td.k { width:70px; } .C-table td.d { width:110px; color:var(--muted); white-space:nowrap; } .C-table td.s { color:var(--muted); width:170px; }
+  /* D: calendar */
+  .D-top { display:flex; gap:10px; align-items:center; margin-bottom:10px; }
+  .D-heat { display:grid; grid-auto-flow:column; grid-template-rows:repeat(7, 13px); gap:3px; overflow-x:auto; padding-bottom:6px; }
+  .D-cell { width:13px; height:13px; border-radius:3px; background:#edf0f3; cursor:pointer; position:relative; }
+  .D-cell.item::after { content:""; position:absolute; inset:3px; border-radius:50%; background:var(--accent); }
+  .D-cell.sel { outline:2px solid var(--ink); }
+  .D-legend { font-size:11.5px; color:var(--muted); display:flex; gap:14px; margin:6px 0 16px; align-items:center; }
+  .D-grid { display:grid; grid-template-columns: 1fr 1fr; gap:24px; }
+  .D-day h3 { margin:0 0 8px; font-size:15px; }
+  .note { background:var(--side); border-radius:8px; padding:10px 12px; font-size:12.5px; margin-top:16px; }
+  /* Filter button and pop-up */
+  .fbtn { border:1px solid var(--line); background:#fff; border-radius:7px; padding:4px 12px; font:inherit; font-size:13px; cursor:pointer; }
+  .fbtn.active { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  .pop { position:absolute; right:0; top:34px; width:330px; background:#fff; border:1px solid #d5d9de; border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.14); padding:14px 16px; z-index:20; }
+  .pop h5 { margin:12px 0 6px; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .pop h5:first-child { margin-top:0; }
+  .pop .wrap { display:flex; flex-wrap:wrap; gap:5px; }
+  .pop input[type=search] { width:100%; }
+  .pop .foot { display:flex; justify-content:space-between; margin-top:14px; }
+  .yearnav { display:flex; align-items:center; gap:6px; font-weight:600; }
+  .yearnav button { border:1px solid var(--line); background:#fff; border-radius:6px; width:26px; height:24px; cursor:pointer; }
+  /* E: month grid */
+  .E-months { display:grid; grid-template-columns:repeat(4, 1fr); gap:18px 22px; margin-bottom:20px; }
+  .E-card h4 { margin:0 0 2px; font-size:13.5px; cursor:pointer; }
+  .E-card h4:hover { color:var(--accent); }
+  .E-card .sub { font-size:11px; color:var(--muted); margin-bottom:6px; }
+  .E-cal { display:grid; grid-template-columns:repeat(7, 1fr); gap:3px; }
+  .E-wd { font-size:9.5px; color:var(--muted); text-align:center; }
+  .E-day { aspect-ratio:1; border-radius:5px; background:#f0f2f5; font-size:10px; color:#4a535d; display:flex; align-items:flex-start; justify-content:flex-start; padding:2px 3px; cursor:pointer; position:relative; }
+  .E-day.dark { color:#fff; }
+  .E-day.item::after { content:""; position:absolute; right:3px; bottom:3px; width:7px; height:7px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 1.5px #fff; }
+  .E-day.sel { outline:2px solid var(--ink); }
+  .E-day.today { box-shadow:inset 0 0 0 1.5px var(--accent); }
+  .E-day.future { background:transparent; color:#c3c8ce; cursor:default; }
+  /* F: labelled strip */
+  .F-strip { display:grid; gap:3px; margin-bottom:6px; }
+  .F-mlab { font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:visible; height:14px; }
+  .F-wlab { font-size:10px; color:var(--muted); line-height:1; display:flex; align-items:center; }
+  .F-cell { aspect-ratio:1; border-radius:3px; background:#edf0f3; cursor:pointer; position:relative; }
+  .F-cell.item::after { content:""; position:absolute; inset:28%; border-radius:50%; background:var(--accent); }
+  .F-cell.sel { outline:2px solid var(--ink); }
+  .F-cell.mstart { box-shadow:inset 2px 0 0 #b9c0c8; }
+  .F-cell.out { background:transparent; cursor:default; }
+  .hoverline { font-size:12.5px; color:var(--ink); min-height:20px; margin:4px 0 14px; }
+  /* Switcher */
+  .switcher { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); background:#111; color:#fff; border-radius:999px; padding:6px 8px; display:flex; align-items:center; gap:6px; box-shadow:0 6px 24px rgba(0,0,0,.3); font-size:13px; z-index:10; }
+  .switcher button { background:#2a2a2a; color:#fff; border:none; width:30px; height:30px; border-radius:50%; cursor:pointer; font-size:15px; }
+  .switcher span { padding:0 10px; min-width:230px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="nav"><div>Queue</div><div>Now</div><div class="on">Look-back</div></div>
+    <div class="small">Sources</div>
+    <div class="nav muted" style="font-size:12.5px"><div>Cairn library</div><div>Deepwell</div><div>Clippings</div></div>
+    <div class="small">Prototype</div>
+    <div style="font-size:12px;color:var(--muted);padding:0 10px">Synthetic data, shaped like yours: 4,495 pieces (2024–26), Goodreads books back to 2013, IMDb ratings with no dates. Today is 24 Nov 2026.</div>
+  </div>
+  <div class="main">
+    <div class="toolbar">
+      <h1>Look-back</h1><span class="proto">PROTOTYPE</span>
+      <span style="flex:1"></span>
+      <span id="yearNav"></span>
+      <div style="position:relative">
+        <button class="fbtn" id="filterBtn">Filter</button>
+        <div class="pop" id="pop" hidden></div>
+      </div>
+    </div>
+    <div class="content" id="content"></div>
+  </div>
+</div>
+<div class="switcher"><button id="prev" title="Previous (←)">‹</button><span id="vlabel"></span><button id="next" title="Next (→)">›</button></div>
+
+<script>
+/* ---------- Synthetic data (deterministic) ---------- */
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const R = rng(7);
+const pick = a => a[Math.floor(R() * a.length)];
+const pad = n => String(n).padStart(2, "0");
+const TODAY = "2026-11-24";
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const MON = MONTHS.map(m => m.slice(0, 3));
+function randDate(y0, y1) { const y = y0 + Math.floor(R() * (y1 - y0 + 1)); const m = 1 + Math.floor(R() * 12); const d = 1 + Math.floor(R() * 28); const s = `${y}-${pad(m)}-${pad(d)}`; return s > TODAY ? "2026-" + pad(1 + Math.floor(R() * 10)) + "-" + pad(d) : s; }
+
+const BOOKS = [["Dune","Frank Herbert"],["Wolf Hall","Hilary Mantel"],["The Remains of the Day","Kazuo Ishiguro"],["Thinking, Fast and Slow","Daniel Kahneman"],["Sapiens","Yuval Noah Harari"],["The Signal and the Noise","Nate Silver"],["Statistical Rethinking","Richard McElreath"],["Middlemarch","George Eliot"],["The Overstory","Richard Powers"],["Never Let Me Go","Kazuo Ishiguro"],["A Suitable Boy","Vikram Seth"],["The God of Small Things","Arundhati Roy"],["Midnight's Children","Salman Rushdie"],["The Undercover Economist","Tim Harford"],["How Not to Be Wrong","Jordan Ellenberg"],["The Book of Why","Judea Pearl"],["Project Hail Mary","Andy Weir"],["The Three-Body Problem","Liu Cixin"],["Klara and the Sun","Kazuo Ishiguro"],["Educated","Tara Westover"],["The Pragmatic Programmer","Hunt & Thomas"],["Designing Data-Intensive Applications","Martin Kleppmann"],["Atomic Habits","James Clear"],["Deep Work","Cal Newport"],["The Power Broker","Robert Caro"],["Poor Economics","Banerjee & Duflo"],["The Glass Bead Game","Hermann Hesse"],["Anna Karenina","Leo Tolstoy"],["Stoner","John Williams"],["Piranesi","Susanna Clarke"],["Bring Up the Bodies","Hilary Mantel"],["The Mirror & the Light","Hilary Mantel"],["Gödel, Escher, Bach","Douglas Hofstadter"],["The Name of the Rose","Umberto Eco"],["Pachinko","Min Jin Lee"],["The Idea of Justice","Amartya Sen"],["Chip War","Chris Miller"],["The Man from the Future","Ananyo Bhattacharya"],["Superforecasting","Philip Tetlock"],["The Precipice","Toby Ord"],["Range","David Epstein"],["Bullshit Jobs","David Graeber"],["The Dispossessed","Ursula K. Le Guin"],["A Fine Balance","Rohinton Mistry"],["Shantaram","Gregory David Roberts"],["Seeing Like a State","James C. Scott"],["The Art of Statistics","David Spiegelhalter"],["Tomorrow, and Tomorrow, and Tomorrow","Gabrielle Zevin"],["Demon Copperhead","Barbara Kingsolver"],["The Corrections","Jonathan Franzen"]];
+const FILMS = ["Oppenheimer","Past Lives","Perfect Days","Anatomy of a Fall","The Zone of Interest","Aftersun","Parasite","Everything Everywhere All at Once","Drive My Car","Portrait of a Lady on Fire","Roma","Lagaan","Dangal","3 Idiots","Andhadhun","The Lunchbox","Gangs of Wasseypur","RRR","Arrival","Blade Runner 2049","Dune: Part Two","Interstellar","Inception","The Social Network","Moneyball","The Big Short","Spotlight","Whiplash","La La Land","Moonlight","Her","Lost in Translation","In the Mood for Love","Spirited Away","Your Name","The Grand Budapest Hotel","Fantastic Mr Fox","No Country for Old Men","There Will Be Blood","Zodiac","Prisoners","Sicario","Mad Max: Fury Road","The Dark Knight","Memento","Amélie","Pan's Labyrinth","City of God","The Lives of Others","A Separation","Shoplifters","Burning","Decision to Leave","Tár","The Banshees of Inisherin","Poor Things","Killers of the Flower Moon","The Holdovers","Godzilla Minus One","Challengers"];
+const SERIES = [["Severance",2],["Andor",2],["The Bear",3],["Slow Horses",4],["Succession",4],["Chernobyl",1],["The Wire",5],["Shōgun",1],["Paatal Lok",2],["Panchayat",3]];
+const ALBUMS = ["In Rainbows","Blonde","To Pimp a Butterfly","Kid A","Currents","Promises","Punisher","Carrie & Lowell","The Epic","An Evening with Silk Sonic"];
+const COURSES = ["fast.ai Practical Deep Learning","Statistical Rethinking (2025 lectures)","DeepLearning.AI: ChatGPT Prompt Engineering","MIT 18.06 Linear Algebra","Andrej Karpathy: Neural Networks: Zero to Hero"];
+const PODS = ["The Rest Is History: the French Revolution","Cautionary Tales: Season of Fakes","Serial: Season 1"];
+
+const completions = []; // {id, type, title, creator, date|null, prec, origin, format, season, reread}
+let nid = 0;
+BOOKS.forEach(([t, a], k) => {
+  const dated = R() < 0.72;
+  completions.push({ id: ++nid, type: "book", title: t, creator: a, date: dated ? randDate(2013, 2026) : null, prec: dated ? "day" : "unknown", origin: k < 42 ? "Goodreads" : "Cairn", format: R() < 0.2 ? "audiobook" : "paper" });
+});
+// Dune reread, month precision from Goodreads, plus a recent Cairn one
+completions.push({ id: ++nid, type: "book", title: "Dune", creator: "Frank Herbert", date: "2015-06-01", prec: "month", origin: "Goodreads", format: "paper" });
+completions.push({ id: ++nid, type: "book", title: "Dune", creator: "Frank Herbert", date: "2026-11-21", prec: "day", origin: "Cairn", format: "audiobook", reread: true });
+FILMS.forEach((t, k) => {
+  const checkin = k < 16;
+  completions.push({ id: ++nid, type: "film", title: t, date: checkin ? randDate(2025, 2026) : null, prec: checkin ? "day" : "unknown", origin: k < 6 ? "Cairn" : "IMDb" });
+});
+SERIES.forEach(([t, n], k) => { for (let s = 1; s <= n; s++) { const dated = k < 5 || R() < 0.3; completions.push({ id: ++nid, type: "series", title: t, season: s, date: dated ? randDate(2019 + s, 2026) : null, prec: dated ? "day" : "unknown", origin: dated ? "Cairn" : "IMDb" }); } });
+ALBUMS.forEach(t => completions.push({ id: ++nid, type: "album", title: t, date: randDate(2026, 2026), prec: "day", origin: "Cairn" }));
+COURSES.forEach((t, k) => completions.push({ id: ++nid, type: "course", title: t, date: randDate(2024, 2026), prec: k === 3 ? "year" : "day", origin: "Cairn" }));
+PODS.forEach(t => completions.push({ id: ++nid, type: "podcast", title: t, date: randDate(2025, 2026), prec: "day", origin: "Cairn" }));
+
+const SITES = [["economist.com","article",1098],["youtube.com","video",810],["npr.org","episode",437],["simonwillison.net","article",271],["daringfireball.net","article",255],["nytimes.com","article",250],["timharford.com","article",52],["marginalrevolution.com","article",50],["substack.com","article",49],["liberopodcast.com","episode",47],["bbc.co.uk","article",44],["noahpinion.blog","article",43],["paulkrugman.substack.com","article",42],["ourworldindata.org","article",35],["arxiv.org","article",33],["pushkin.fm","episode",27],["theguardian.com","article",22],["newyorker.com","article",21],["(no link)","article",396]];
+const TOPICS = { article: ["The case for a carbon border tax","Why India's growth numbers puzzle economists","What LLM agents still get wrong","The quiet return of industrial policy","How central banks lost the plot","Germany's debt brake, explained","The economics of GTA VI","A field guide to prompt injection","Is the dollar's reign ending?","Why productivity growth stalled","The strange maths of football transfers","The new geography of chipmaking","What Bayesian thinking buys you","Notes on running models locally","How the Gandhi dynasty lost its grip","The trouble with salary secrecy","Inside the race for fusion power","Why housing is so expensive everywhere","Lessons from the euro crisis","The end of cheap money"], video: ["Building an LLM from scratch","Statistical Rethinking: lecture","How transformers work","Tactics breakdown: Liverpool's press","The Economist explains: tariffs","Karpathy: intro to large language models","Why cities are hard to build","A history of the Mughal empire","Live coding a Swift app","3Blue1Brown: neural networks"], episode: ["Planet Money: the tariff episode","Up First","Libero: faces that don't fit","Cautionary Tales: the fake doctor","Fresh Air interview","The Indicator","Throughline","Libero: the Bergkamp problem","Revisionist History","Freakonomics Radio"] };
+const pieces = [];
+const PER_YEAR = { 2024: [7, 12, 210], 2025: [1, 12, 1688], 2026: [1, 11, 2597] }; // [first month, last month, total]
+const siteBag = SITES.flatMap(([s, k, n]) => Array(Math.round(n / 10)).fill([s, k]));
+Object.entries(PER_YEAR).forEach(([y, [m0, m1, tot]]) => {
+  const months = m1 - m0 + 1;
+  for (let i = 0; i < tot; i++) {
+    const m = m0 + Math.min(months - 1, Math.floor(Math.pow(R(), 0.9) * months));
+    const d = 1 + Math.floor(R() * 28);
+    let date = `${y}-${pad(m)}-${pad(d)}`; if (date > TODAY) date = "2026-11-" + pad(1 + Math.floor(R() * 23));
+    const [site, kind] = pick(siteBag);
+    pieces.push({ id: "p" + i + y, kind, site, title: pick(TOPICS[kind]), date, source: y === "2026" && R() < 0.15 ? "Deepwell" : "Clippings" });
+  }
+});
+pieces.sort((a, b) => b.date.localeCompare(a.date));
+
+/* ---------- Shared helpers and filters (thin; each variant does its own layout) ---------- */
+const TYPES = ["book", "film", "series", "album", "podcast", "course"];
+const TYPE_NAMES = { book: "Books", film: "Films", series: "Series", album: "Albums", podcast: "Podcasts", course: "Courses" };
+const F = { types: new Set(TYPES), pieces: true, q: "", year: "2026" };
+const YEARS = ["2026", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018", "2017", "2016", "2015", "2014", "2013"];
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+function cover(c, sq) { return `<div class="cover ${sq ? "sq" : ""}" style="background:hsl(${hue(c.title)},38%,${c.type === "film" ? 32 : 42}%)">${esc(c.title)}</div>`; }
+function label(c) { return c.title + (c.season ? ` · S${c.season}` : ""); }
+function when(c) { if (!c.date) return "date unknown"; const [y, m, d] = c.date.split("-"); return c.prec === "year" ? y : c.prec === "month" ? `${MON[+m - 1]} ${y}` : `${+d} ${MON[+m - 1]} ${y}`; }
+function tile(c) { return `<div class="tile">${cover(c, c.type === "album" || c.type === "podcast")}<div class="t">${esc(label(c))}</div><div class="m">${c.reread ? "reread · " : ""}<span class="orig">${c.origin}</span></div></div>`; }
+const matchQ = s => !F.q || s.toLowerCase().includes(F.q);
+const items = () => completions.filter(c => F.types.has(c.type) && matchQ(c.title + " " + (c.creator || "")));
+const pcs = () => F.pieces ? pieces.filter(p => matchQ(p.title + " " + p.site)) : [];
+const ym = s => s.slice(0, 7);
+function kindBar(list, width = 120) {
+  const n = list.length || 1, c = k => list.filter(p => p.kind === k).length;
+  return `<span class="bar" style="width:${width}px"><i style="width:${c("article") / n * 100}%;background:#9aa3ad"></i><i style="width:${c("video") / n * 100}%;background:#c0646b"></i><i style="width:${c("episode") / n * 100}%;background:#6b8fc0"></i></span>`;
+}
+function kindText(list) { const c = k => list.filter(p => p.kind === k).length; return `${c("article")} articles · ${c("video")} videos · ${c("episode")} episodes`; }
+
+/* ---------- Variant A: timeline, month by month ---------- */
+const openMonths = new Set();
+function VariantA() {
+  const its = items(), ps = pcs();
+  const dated = its.filter(c => c.date), undated = its.filter(c => !c.date);
+  const monthsSet = new Set([...dated.map(c => ym(c.date)), ...ps.map(p => ym(p.date))]);
+  const months = [...monthsSet].sort().reverse();
+  const years = [...new Set(months.map(m => m.slice(0, 4)))];
+  let html = `<div class="A-wrap"><div class="A-years">${years.map(y => `<a data-jump="y${y}">${y}</a>`).join("")}<a data-jump="undated">Undated</a></div><div>`;
+  let curY = null;
+  for (const m of months) {
+    const y = m.slice(0, 4);
+    if (y !== curY) { curY = y; html += `<div class="A-year" id="y${y}">${y}</div>`; }
+    const mi = dated.filter(c => ym(c.date) === m).sort((a, b) => b.date.localeCompare(a.date));
+    const mp = ps.filter(p => ym(p.date) === m);
+    const open = openMonths.has(m);
+    html += `<div class="A-month"><div><h3>${MONTHS[+m.slice(5) - 1]}</h3><div class="sub">${mi.length} finished${mp.length ? ` · ${mp.length} pieces` : ""}</div></div><div>
+      ${mi.length ? `<div class="tiles">${mi.map(tile).join("")}</div>` : `<div class="muted" style="font-size:12.5px">No books, films or other items this month.</div>`}
+      ${mp.length ? `<div class="A-pieces">${kindBar(mp)} ${mp.length} pieces: ${kindText(mp)} <span class="linkish" data-month="${m}">${open ? "Hide" : "Show"}</span></div>
+      ${open ? `<div class="plist">${mp.slice(0, 400).map(p => `<div>${esc(p.title)} <span class="muted">· ${p.site} · ${+p.date.slice(8)} ${MON[+m.slice(5) - 1]}${p.source === "Deepwell" ? " · Deepwell" : ""}</span></div>`).join("")}</div>` : ""}` : ""}
+    </div></div>`;
+  }
+  html += `<div class="A-year" id="undated">Finished, date unknown <span class="muted" style="font-size:14px;font-weight:400">· ${undated.length}, mostly IMDb ratings and Goodreads rows without a date</span></div><div class="tiles">${undated.map(tile).join("")}</div>`;
+  return html + "</div></div>";
+}
+
+/* ---------- Variant B: year in review ---------- */
+function VariantB() {
+  const its = items(), ps = pcs();
+  const yearB = F.year;
+  const isUndated = yearB === "undated";
+  const yi = isUndated ? its.filter(c => !c.date) : its.filter(c => c.date && c.date.startsWith(yearB));
+  const yp = isUndated ? [] : ps.filter(p => p.date.startsWith(yearB));
+  const count = t => yi.filter(c => c.type === t).length;
+  let html = `<div class="B-hero">${TYPES.map(t => `<div class="B-stat"><b>${count(t)}</b><span>${TYPE_NAMES[t]}${t === "series" ? " seasons" : ""}</span></div>`).join("")}<div class="B-stat piece"><b>${yp.length}</b><span>Pieces</span></div></div>`;
+  if (!isUndated) {
+    const per = MON.map((_, i) => yi.filter(c => +c.date.slice(5, 7) === i + 1).length);
+    const perP = MON.map((_, i) => yp.filter(p => +p.date.slice(5, 7) === i + 1).length);
+    const max = Math.max(1, ...per);
+    html += `<div class="muted" style="font-size:12px;margin-bottom:6px">Items finished each month (bars). Pieces as numbers, since they'd dwarf the bars.</div>
+      <div class="B-chart">${per.map((n, i) => `<div class="B-col"><span style="font-size:11px">${n || ""}</span><div class="it" style="height:${n / max * 110}px"></div><span class="pc">${perP[i] || ""}</span></div>`).join("")}</div>
+      <div class="B-months">${MON.map(m => `<div>${m}</div>`).join("")}</div>`;
+  }
+  const sites = {}; yp.forEach(p => sites[p.site] = (sites[p.site] || 0) + 1);
+  const top = Object.entries(sites).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  html += `<div class="B-grid"><div>${TYPES.filter(count).map(t => `<div class="B-shelf"><h4>${TYPE_NAMES[t]} · ${count(t)}</h4><div class="tiles">${yi.filter(c => c.type === t).sort((a, b) => (a.date || "").localeCompare(b.date || "")).map(tile).join("")}</div></div>`).join("") || `<p class="muted">Nothing finished.</p>`}</div>
+    <div>${yp.length ? `<h4 style="margin:16px 0 8px;font-size:13px">Pieces · ${yp.length}</h4><div style="margin-bottom:10px">${kindBar(yp, 220)}<div class="muted" style="font-size:12px;margin-top:4px">${kindText(yp)}</div></div>
+      <table><tr><th>Site</th><th>Pieces</th></tr>${top.map(([s, n]) => `<tr><td>${s}</td><td>${n}</td></tr>`).join("")}</table>` : isUndated ? `<div class="note">These are finishes with no date: IMDb ratings, and Goodreads rows without a Date Read. They count towards your all-time totals but can't sit in a year.</div>` : ""}</div></div>`;
+  return html;
+}
+
+/* ---------- Variant C: shelves by type ---------- */
+let tabC = "book", kindC = "all";
+function VariantC() {
+  const its = items(), ps = pcs();
+  const tabs = [...TYPES.filter(t => F.types.has(t)), ...(F.pieces ? ["pieces"] : [])];
+  if (!tabs.includes(tabC)) tabC = tabs[0];
+  let html = `<div class="C-tabs">${tabs.map(t => `<div class="${t === tabC ? "on" : ""}" data-tab="${t}">${t === "pieces" ? "Pieces" : TYPE_NAMES[t]} <span class="muted">${t === "pieces" ? ps.length : its.filter(c => c.type === t).length}</span></div>`).join("")}</div>`;
+  if (tabC === "pieces") {
+    const list = kindC === "all" ? ps : ps.filter(p => p.kind === kindC);
+    html += `<div style="display:flex;gap:6px;margin-bottom:10px">${["all", "article", "video", "episode"].map(k => `<span class="chip ${k === kindC ? "on" : ""}" data-kind="${k}">${k === "all" ? "All kinds" : k[0].toUpperCase() + k.slice(1) + "s"}</span>`).join("")}<span class="muted" style="font-size:12px;margin-left:8px">Showing the latest 300 of ${list.length}. Search narrows it.</span></div>`;
+    let cur = null;
+    html += `<table class="C-table">${list.slice(0, 300).map(p => { const m = ym(p.date); const head = m !== cur ? (cur = m, `<tr><td colspan="4" class="C-div" style="border:none;padding-top:14px">${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}</td></tr>`) : ""; return head + `<tr><td class="k"><span class="tag">${p.kind}</span></td><td>${esc(p.title)}</td><td class="s">${p.site}${p.source === "Deepwell" ? " · Deepwell" : ""}</td><td class="d">${+p.date.slice(8)} ${MON[+p.date.slice(5, 7) - 1]}</td></tr>`; }).join("")}</table>`;
+    return html;
+  }
+  const list = its.filter(c => c.type === tabC);
+  const dated = list.filter(c => c.date).sort((a, b) => b.date.localeCompare(a.date)), undated = list.filter(c => !c.date);
+  const byYear = {}; dated.forEach(c => (byYear[c.date.slice(0, 4)] ||= []).push(c));
+  Object.keys(byYear).sort().reverse().forEach(y => html += `<div class="C-div">${y} · ${byYear[y].length}</div><div class="tiles">${byYear[y].map(tile).join("")}</div>`);
+  if (undated.length) html += `<div class="C-div">Date unknown · ${undated.length}</div><div class="tiles">${undated.map(tile).join("")}</div>`;
+  return html;
+}
+
+/* ---------- Variant D: calendar heatmap + day detail ---------- */
+let dayD = null;
+function VariantD() {
+  const its = items(), ps = pcs();
+  const yearD = F.year === "undated" ? "2026" : F.year;
+  const start = new Date(Date.UTC(+yearD, 0, 1)); const lead = (start.getUTCDay() + 6) % 7;
+  const days = []; for (let t = start; t.getUTCFullYear() === +yearD; t = new Date(t.getTime() + 86400000)) days.push(t.toISOString().slice(0, 10));
+  const pc = {}; ps.forEach(p => { if (p.date.startsWith(yearD)) pc[p.date] = (pc[p.date] || 0) + 1; });
+  const ic = {}; its.forEach(c => { if (c.date && c.date.startsWith(yearD)) (ic[c.date] ||= []).push(c); });
+  if (!dayD || !dayD.startsWith(yearD)) dayD = [...Object.keys(ic), ...Object.keys(pc)].sort().reverse()[0] || days[0];
+  const max = Math.max(1, ...Object.values(pc));
+  let html = `<div class="muted" style="font-size:12px;margin-bottom:8px">Original heatmap, kept for comparison. E and F are the revised versions.</div>`;
+  html += `<div class="D-heat">${Array(lead).fill('<div></div>').join("")}${days.map(d => { const n = pc[d] || 0; const a = n ? 0.15 + 0.85 * n / max : 0; return `<div class="D-cell ${ic[d] ? "item" : ""} ${d === dayD ? "sel" : ""}" data-day="${d}" title="${d}: ${ic[d] ? ic[d].length + " finished, " : ""}${n} pieces" style="${n ? `background:rgba(110,122,138,${a.toFixed(2)})` : ""}"></div>`; }).join("")}</div>`;
+  html += `<div class="D-legend"><span><span class="D-cell" style="display:inline-block;vertical-align:middle;background:rgba(110,122,138,.8)"></span> shade = pieces that day</span><span><span class="D-cell item" style="display:inline-block;vertical-align:middle"></span> dot = a book, film or other item finished</span></div>`;
+  const dItems = ic[dayD] || [], dP = ps.filter(p => p.date === dayD);
+  const [y, m, dd] = dayD.split("-");
+  const monthItems = its.filter(c => c.date && c.date.startsWith(dayD.slice(0, 7)));
+  html += `<div class="D-grid"><div class="D-day"><h3>${+dd} ${MONTHS[+m - 1]} ${y}</h3>${dItems.length ? `<div class="tiles" style="margin-bottom:12px">${dItems.map(tile).join("")}</div>` : `<p class="muted">No items finished this day.</p>`}
+    ${dP.length ? `<div style="font-size:12.5px">${dP.map(p => `<div style="padding:3px 0;border-bottom:1px dotted var(--line)"><span class="tag">${p.kind}</span> ${esc(p.title)} <span class="muted">· ${p.site}</span></div>`).join("")}</div>` : ""}</div>
+    <div><h3 style="margin:0 0 8px;font-size:15px">All of ${MONTHS[+m - 1]}</h3><div class="tiles">${monthItems.map(tile).join("") || '<span class="muted">No items.</span>'}</div>
+    <div class="note">${its.filter(c => !c.date).length} finishes have no date (IMDb ratings, some Goodreads rows), so a calendar can't show them. They'd need a separate list.</div></div></div>`;
+  return html;
+}
+
+/* ---------- Shared selection and detail for the calendar variants (E, F) ---------- */
+let SEL = null; // {kind: "day"|"month"|"undated", key}
+function yearMaps(y) {
+  const its = items(), ps = pcs();
+  const pc = {}; ps.forEach(p => { if (p.date.startsWith(y)) pc[p.date] = (pc[p.date] || 0) + 1; });
+  const ic = {}; its.forEach(c => { if (c.date && c.date.startsWith(y)) (ic[c.date] ||= []).push(c); });
+  return { its, ps, pc, ic, max: Math.max(1, ...Object.values(pc)) };
+}
+function ensureSel(y, M) {
+  if (SEL && (SEL.kind === "undated" || SEL.key.startsWith(y))) return;
+  const latest = [...Object.keys(M.ic), ...Object.keys(M.pc)].sort().reverse()[0];
+  SEL = { kind: "day", key: latest || `${y}-01-01` };
+}
+const fullDate = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const shortDate = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+function shade(n, max) { return n ? 0.15 + 0.85 * n / max : 0; }
+function pieceRows(list, limit = 200) {
+  return `<div style="font-size:12.5px">${list.slice(0, limit).map(p => `<div style="padding:3px 0;border-bottom:1px dotted var(--line)"><span class="tag">${p.kind}</span> ${esc(p.title)} <span class="muted">· ${p.site}${p.source === "Deepwell" ? " · Deepwell" : ""}</span></div>`).join("")}${list.length > limit ? `<div class="muted" style="padding-top:4px">…and ${list.length - limit} more</div>` : ""}</div>`;
+}
+function monthSummary(m, M) {
+  const mi = M.its.filter(c => c.date && c.date.startsWith(m)), mp = M.ps.filter(p => p.date.startsWith(m));
+  const sites = {}; mp.forEach(p => sites[p.site] = (sites[p.site] || 0) + 1);
+  const top = Object.entries(sites).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  return `<h3 style="margin:0 0 8px;font-size:15px">All of ${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}</h3>
+    <div class="muted" style="font-size:12.5px;margin-bottom:8px">${mi.length} items finished · ${mp.length} pieces</div>
+    <div class="tiles" style="margin-bottom:12px">${mi.sort((a, b) => a.date.localeCompare(b.date)).map(tile).join("") || '<span class="muted">No items.</span>'}</div>
+    ${mp.length ? `<div>${kindBar(mp, 220)}<div class="muted" style="font-size:12px;margin:4px 0 8px">${kindText(mp)}</div>
+    <table><tr><th>Top sites</th><th>Pieces</th></tr>${top.map(([s, n]) => `<tr><td>${s}</td><td>${n}</td></tr>`).join("")}</table></div>` : ""}`;
+}
+function detail(y, M) {
+  const undated = M.its.filter(c => !c.date);
+  const undatedLink = `<div class="note">${undated.length} finishes have no date (IMDb ratings, some Goodreads rows), so the calendar can't place them. <span class="linkish" data-undated="1">Show them</span></div>`;
+  if (SEL.kind === "undated") return `<div class="D-day"><h3>Finished, date unknown · ${undated.length}</h3><div class="tiles">${undated.map(tile).join("")}</div></div>`;
+  if (SEL.kind === "month") return `<div class="D-grid"><div>${monthSummary(SEL.key, M)}</div><div>${pieceRows(M.ps.filter(p => p.date.startsWith(SEL.key)), 60)}${undatedLink}</div></div>`;
+  const d = SEL.key, dItems = M.ic[d] || [], dP = M.ps.filter(p => p.date === d);
+  return `<div class="D-grid"><div class="D-day"><h3>${fullDate(d)}</h3>
+      ${dItems.length ? `<div class="tiles" style="margin-bottom:12px">${dItems.map(tile).join("")}</div>` : `<p class="muted" style="margin-top:0">No books, films or other items finished this day.</p>`}
+      ${dP.length ? `<div class="muted" style="font-size:12px;margin-bottom:4px">${dP.length} pieces</div>${pieceRows(dP)}` : `<p class="muted">No pieces.</p>`}</div>
+    <div>${monthSummary(d.slice(0, 7), M)}${undatedLink}</div></div>`;
+}
+
+/* ---------- Variant E: twelve month calendars ---------- */
+function VariantE() {
+  const y = F.year === "undated" ? "2026" : F.year;
+  const M = yearMaps(y); ensureSel(y, M);
+  const WD = ["M", "T", "W", "T", "F", "S", "S"];
+  let html = `<div class="muted" style="font-size:12px;margin-bottom:10px">Shade: how many pieces you finished that day. Green dot: a book, film or other item finished. Click a day, or a month's name.</div><div class="E-months">`;
+  for (let mi = 0; mi < 12; mi++) {
+    const m = `${y}-${pad(mi + 1)}`;
+    const lead = (new Date(Date.UTC(+y, mi, 1)).getUTCDay() + 6) % 7;
+    const dim = new Date(Date.UTC(+y, mi + 1, 0)).getUTCDate();
+    const nI = M.its.filter(c => c.date && c.date.startsWith(m)).length, nP = M.ps.filter(p => p.date.startsWith(m)).length;
+    let cells = WD.map(w => `<div class="E-wd">${w}</div>`).join("") + Array(lead).fill("<div></div>").join("");
+    for (let day = 1; day <= dim; day++) {
+      const d = `${m}-${pad(day)}`, n = M.pc[d] || 0, a = shade(n, M.max);
+      if (d > TODAY) { cells += `<div class="E-day future">${day}</div>`; continue; }
+      const cls = ["E-day", M.ic[d] ? "item" : "", a > 0.55 ? "dark" : "", SEL.kind === "day" && SEL.key === d ? "sel" : "", d === TODAY ? "today" : ""].join(" ");
+      cells += `<div class="${cls}" data-sel="${d}" title="${shortDate(d)}: ${M.ic[d] ? M.ic[d].length + " items, " : ""}${n} pieces" style="${n ? `background:rgba(110,122,138,${a.toFixed(2)})` : ""}">${day}</div>`;
+    }
+    html += `<div class="E-card"><h4 data-selmonth="${m}">${MONTHS[mi]}</h4><div class="sub">${nI} items · ${nP} pieces</div><div class="E-cal">${cells}</div></div>`;
+  }
+  return html + `</div>` + detail(y, M);
+}
+
+/* ---------- Variant F: the heatmap strip, fitted and labelled ---------- */
+function VariantF() {
+  const y = F.year === "undated" ? "2026" : F.year;
+  const M = yearMaps(y); ensureSel(y, M);
+  const jan1 = Date.UTC(+y, 0, 1), lead = (new Date(jan1).getUTCDay() + 6) % 7, start = jan1 - lead * 86400000;
+  const dec31 = Date.UTC(+y, 11, 31), weeks = Math.ceil((dec31 - start) / 86400000 / 7 + 1 / 7);
+  const iso = t => new Date(t).toISOString().slice(0, 10);
+  let html = `<div class="muted" style="font-size:12px;margin-bottom:10px">Each column is a week, Monday at the top. Shade: pieces that day. Green dot: an item finished. Hover to see the date; click to open it.</div>`;
+  html += `<div class="F-strip" style="grid-template-columns:30px repeat(${weeks}, 1fr)"><div></div>`;
+  for (let w = 0; w < weeks; w++) {
+    let lab = "";
+    for (let r = 0; r < 7; r++) { const d = iso(start + (w * 7 + r) * 86400000); if (d.startsWith(y) && d.endsWith("-01")) lab = `<span class="linkish" style="text-decoration:none;color:var(--muted)" data-selmonth="${d.slice(0, 7)}">${MON[+d.slice(5, 7) - 1]}</span>`; }
+    html += `<div class="F-mlab">${lab}</div>`;
+  }
+  const WL = ["Mon", "", "Wed", "", "Fri", "", "Sun"];
+  for (let r = 0; r < 7; r++) {
+    html += `<div class="F-wlab">${WL[r]}</div>`;
+    for (let w = 0; w < weeks; w++) {
+      const d = iso(start + (w * 7 + r) * 86400000);
+      if (!d.startsWith(y) || d > TODAY) { html += `<div class="F-cell out"></div>`; continue; }
+      const n = M.pc[d] || 0, a = shade(n, M.max);
+      const cls = ["F-cell", M.ic[d] ? "item" : "", +d.slice(8) <= 7 && +d.slice(5, 7) > 1 ? "mstart" : "", SEL.kind === "day" && SEL.key === d ? "sel" : ""].join(" ");
+      html += `<div class="${cls}" data-sel="${d}" data-hover="${shortDate(d)} · ${M.ic[d] ? M.ic[d].length + " items finished · " : ""}${n} pieces" style="${n ? `background:rgba(110,122,138,${a.toFixed(2)})` : ""}"></div>`;
+    }
+  }
+  html += `</div><div class="hoverline" id="hoverline">Hover over a day to see its date.</div>`;
+  return html + detail(y, M);
+}
+
+/* ---------- Switcher, filter pop-up and wiring ---------- */
+const VARIANTS = { A: ["Timeline by month", VariantA], B: ["Year in review", VariantB], C: ["Shelves by type", VariantC], D: ["Calendar heatmap (original)", VariantD], E: ["Month calendars (revised)", VariantE], F: ["Labelled year strip (revised)", VariantF] };
+const KEYS = Object.keys(VARIANTS);
+const USES_YEAR = new Set(["B", "D", "E", "F"]);
+let V = new URLSearchParams(location.search).get("variant"); if (!VARIANTS[V]) V = "E";
+const $ = id => document.getElementById(id);
+function setVariant(k) { V = k; const u = new URL(location.href); u.searchParams.set("variant", k); history.replaceState(null, "", u); render(); }
+function activeFilters() { return (F.types.size < TYPES.length ? 1 : 0) + (F.pieces ? 0 : 1) + (F.q ? 1 : 0); }
+function renderPop() {
+  $("pop").innerHTML = `<h5>Year</h5><div class="wrap">${YEARS.map(y => `<span class="chip ${F.year === y ? "on" : ""}" data-fyear="${y}">${y}</span>`).join("")}<span class="chip ${F.year === "undated" ? "on" : ""}" data-fyear="undated">Undated</span></div>
+    <h5>Types</h5><div class="wrap">${TYPES.map(t => `<span class="chip ${F.types.has(t) ? "on" : ""}" data-ftype="${t}">${TYPE_NAMES[t]}</span>`).join("")}</div>
+    <h5>Pieces</h5><div class="wrap"><span class="chip piece ${F.pieces ? "on" : ""}" data-fpieces="1">${F.pieces ? "Showing pieces" : "Pieces hidden"}</span></div>
+    <h5>Search</h5><input type="search" id="q" placeholder="Titles and sites" value="${esc(F.q)}">
+    <div class="foot"><span class="linkish" data-freset="1">Reset</span><button class="fbtn" data-fdone="1">Done</button></div>`;
+  $("q").oninput = e => { F.q = e.target.value.trim().toLowerCase(); renderMain(); };
+}
+function renderMain() {
+  const n = activeFilters();
+  $("filterBtn").textContent = n ? `Filter · ${n}` : "Filter";
+  $("filterBtn").classList.toggle("active", n > 0);
+  $("yearNav").innerHTML = USES_YEAR.has(V) ? `<span class="yearnav"><button data-ystep="1" title="Earlier year">‹</button>${F.year === "undated" ? "Undated" : F.year}<button data-ystep="-1" title="Later year">›</button></span>` : `<span class="muted" style="font-size:13px">All years</span>`;
+  $("vlabel").textContent = `${V} (${VARIANTS[V][0]}) · ${KEYS.indexOf(V) + 1} of ${KEYS.length}`;
+  $("content").innerHTML = VARIANTS[V][1]();
+}
+function render() { renderMain(); if (!$("pop").hidden) renderPop(); }
+$("prev").onclick = () => setVariant(KEYS[(KEYS.indexOf(V) + KEYS.length - 1) % KEYS.length]);
+$("next").onclick = () => setVariant(KEYS[(KEYS.indexOf(V) + 1) % KEYS.length]);
+$("filterBtn").onclick = e => { e.stopPropagation(); $("pop").hidden = !$("pop").hidden; if (!$("pop").hidden) renderPop(); };
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { $("pop").hidden = true; return; }
+  if (e.target.closest("input,textarea,[contenteditable]")) return;
+  if (e.key === "ArrowLeft") $("prev").click(); if (e.key === "ArrowRight") $("next").click();
+});
+document.addEventListener("mouseover", e => { const c = e.target.closest("[data-hover]"); const h = $("hoverline"); if (c && h) h.textContent = c.dataset.hover; });
+document.addEventListener("click", e => {
+  const inPop = e.target.closest("#pop");
+  if (!inPop && !e.target.closest("#filterBtn")) $("pop").hidden = true;
+  const t = e.target.closest("[data-ftype],[data-fyear],[data-fpieces],[data-freset],[data-fdone],[data-ystep],[data-month],[data-jump],[data-tab],[data-kind],[data-day],[data-sel],[data-selmonth],[data-undated]"); if (!t) return;
+  const ds = t.dataset;
+  if (ds.ftype) { F.types.has(ds.ftype) ? F.types.delete(ds.ftype) : F.types.add(ds.ftype); }
+  else if (ds.fyear) { F.year = ds.fyear; SEL = null; }
+  else if (ds.fpieces) F.pieces = !F.pieces;
+  else if (ds.freset) { F.types = new Set(TYPES); F.pieces = true; F.q = ""; F.year = "2026"; SEL = null; }
+  else if (ds.fdone) { $("pop").hidden = true; }
+  else if (ds.ystep) { const all = [...YEARS]; const i = all.indexOf(F.year === "undated" ? "2026" : F.year); F.year = all[Math.min(all.length - 1, Math.max(0, i + +ds.ystep))]; SEL = null; }
+  else if (ds.month) { openMonths.has(ds.month) ? openMonths.delete(ds.month) : openMonths.add(ds.month); }
+  else if (ds.jump) { document.getElementById(ds.jump)?.scrollIntoView({ block: "start" }); return; }
+  else if (ds.tab) tabC = ds.tab;
+  else if (ds.kind) kindC = ds.kind;
+  else if (ds.day) dayD = ds.day;
+  else if (ds.sel) SEL = { kind: "day", key: ds.sel };
+  else if (ds.selmonth) SEL = { kind: "month", key: ds.selmonth };
+  else if (ds.undated) SEL = { kind: "undated", key: "" };
+  render();
+});
+render();
+</script>
+</body>
+</html>
