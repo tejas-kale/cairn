@@ -19,6 +19,8 @@ struct SearchAddSheet: View {
     @State private var searchError: String?
     @State private var showingHandEntry = false
     @State private var isApplyingSelection = false
+    /// Limits title searches to one type; nil searches every source.
+    @State private var categoryFilter: ItemType?
 
     // Add-step options
     @State private var addMode: AddModeChoice = .queue
@@ -156,6 +158,18 @@ struct SearchAddSheet: View {
             .padding(.vertical, 8)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
 
+            if existingItem == nil && !showingHandEntry {
+                Picker("Search in", selection: $categoryFilter) {
+                    Text("All").tag(ItemType?.none)
+                    ForEach(Self.searchableTypes, id: \.self) { itemType in
+                        Text(itemType.pluralName).tag(ItemType?.some(itemType))
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Search only one category")
+            }
+
             if let searchError {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -223,7 +237,7 @@ struct SearchAddSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 560, height: showingHandEntry ? 470 : 540)
+        .frame(width: 560, height: showingHandEntry ? 470 : 575)
         .onAppear {
             searchFocused = !isSharedURLMode
             if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -239,10 +253,20 @@ struct SearchAddSheet: View {
                 triggerSearch(immediate: false)
             }
         }
+        .onChange(of: categoryFilter) { _, newValue in
+            if let newValue { handType = newValue }
+            if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                candidates = []
+                triggerSearch(immediate: true)
+            }
+        }
         .onDisappear {
             searchTask?.cancel()
         }
     }
+
+    /// Types that have a metadata source to search (courses are added by link or by hand).
+    private static let searchableTypes: [ItemType] = [.book, .film, .series, .album, .podcast]
 
     @ViewBuilder
     private var resultsSection: some View {
@@ -392,12 +416,12 @@ struct SearchAddSheet: View {
                 return
             }
 
-            let typeFilter: ItemType? = existingItem.flatMap { stored in
+            let typeFilter: ItemType? = existingItem.map { stored in
                 switch stored.item.type {
                 case .book, .film, .series, .album, .podcast: stored.item.type
                 case .course: nil
                 }
-            }
+            } ?? categoryFilter
 
             do {
                 let result = try await model.searchMetadata(query: currentQuery, typeFilter: typeFilter)

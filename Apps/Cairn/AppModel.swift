@@ -73,6 +73,7 @@ final class AppModel {
     var nowPath: [UUID] = []
     var lookBackPath: [UUID] = []
     var activeAddSheet: AddSheetMode?
+    var librarySearchText = ""
     var activeReviewSheet: ReviewListSheet?
     /// The first-run guide while it is showing (spec §12.4); nil once finished or dismissed.
     private(set) var firstRunGuide: FirstRunGuide?
@@ -156,6 +157,21 @@ final class AppModel {
 
     var nowItems: [StoredItem] {
         snapshot.nowItems
+    }
+
+    /// Items matching the library search box (title, creator, year, tags, reason added, type).
+    var librarySearchResults: [StoredItem] {
+        let query = librarySearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        return snapshot.items
+            .filter { $0.item.matches(searchQuery: query) }
+            .sorted { $0.item.title.localizedStandardCompare($1.item.title) == .orderedAscending }
+    }
+
+    /// Opens an item from search results in its own section, closing the search.
+    func openSearchResult(id: UUID) {
+        librarySearchText = ""
+        openItem(id: id)
     }
 
     func item(for id: UUID) -> StoredItem? {
