@@ -14,8 +14,13 @@ struct RootView: View {
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 240)
         } detail: {
-            detailContent
+            if model.librarySearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                detailContent
+            } else {
+                LibrarySearchView(model: model)
+            }
         }
+        .searchable(text: $model.librarySearchText, placement: .toolbar, prompt: "Search library")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
