@@ -1,0 +1,37 @@
+# Tests and unsigned builds on every push to main and every pull request (docs-only changes are skipped).
+# CI never signs or publishes: releases go out from the nightly TestFlight workflow or scripts/release.sh. See docs/ci.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", ".scratch/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", ".scratch/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    name: Swift tests and Mac app build
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: xcodebuild -version && swift --version
+      - name: swift test
+        working-directory: Packages/CairnCore
+        run: swift test
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate the Xcode project
+        run: xcodegen generate
+      - name: Build the Mac app (unsigned)
+        run: xcodebuild -project Cairn.xcodeproj -scheme Cairn -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO TMDB_API_KEY=build-check-placeholder build -quiet
