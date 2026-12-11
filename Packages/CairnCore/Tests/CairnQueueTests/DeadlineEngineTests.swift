@@ -621,13 +621,14 @@ final class DeadlineEngineTests: XCTestCase {
     func testSeriesPodcastCourseFilmAndAlbumUseTheirOwnPace() {
         let today = date(2026, 12, 11)
 
+        // S1E2 of 8 episodes leaves 6. A series stores season and episode, not a raw episode count.
         // 6 episodes at 1 a day finish 17 Dec. Deadline 18 Dec is inside the slack.
         let series = makeItem(
             type: .series,
             title: "Andor",
             length: ItemLength(value: 8, unit: .episodes),
             deadline: Deadline(date: date(2026, 12, 18)),
-            attempts: [Attempt(start: .day(date(2026, 12, 1)), progress: .episodes(2))]
+            attempts: [Attempt(start: .day(date(2026, 12, 1)), progress: .seasonEpisode(season: 1, episode: 2))]
         )
         let seriesStatus = DeadlineEngine.behindStatus(
             for: series,
@@ -765,5 +766,30 @@ final class DeadlineEngineTests: XCTestCase {
         assertStanding(unknownStatus.state, "will miss")
         XCTAssertEqual(unknownStatus.finishDate, date(2026, 12, 12))
         XCTAssertEqual(unknownStatus.pushToDate, date(2026, 12, 15))
+    }
+
+    func testPercentProgressFeedsTheProjectedFinish() {
+        // 50% of 600 pages leaves 300. At 30 a day that is 10 days, finish 21 Dec.
+        // Deadline 22 Dec ends its slack on 19 Dec, so the book is behind.
+        let book = makeItem(
+            type: .book,
+            title: "Middlemarch",
+            length: ItemLength(value: 600, unit: .pages),
+            deadline: Deadline(date: date(2026, 12, 22)),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)), progress: .percent(50))]
+        )
+        let status = DeadlineEngine.behindStatus(
+            for: book,
+            pace: examplePace,
+            today: date(2026, 12, 11),
+            calendar: utcCalendar
+        )
+        assertStanding(status.state, "behind")
+        XCTAssertEqual(status.finishDate, date(2026, 12, 21))
+        XCTAssertEqual(status.pushToDate, date(2026, 12, 24))
+        XCTAssertEqual(
+            status.prompt?.explanation,
+            "At 30 pages a day you'd finish 21 Dec, inside the 3 days' slack before 22 Dec."
+        )
     }
 }

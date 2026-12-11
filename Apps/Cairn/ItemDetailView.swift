@@ -352,7 +352,10 @@ struct ItemDetailView: View {
                             StatusCapsule(title: "missed")
                         }
 
-                        if let behindLabel {
+                        // A deadline already before today is "missed". The finish is today or later,
+                        // so the engine also says will miss. One capsule is enough; the orange line
+                        // and Push Deadline… stay.
+                        if let behindLabel, !isMissed {
                             StatusCapsule(title: behindLabel)
                         }
                     }
