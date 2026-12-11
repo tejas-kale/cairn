@@ -147,6 +147,9 @@ public final class LibraryFolderStore: @unchecked Sendable {
     /// `.downloading` and opens the local fallback, the same library the v1 banner describes.
     public func resolveAvailability() -> LibraryAvailability {
         if container == nil, let existing = location {
+            // `init(folder:)` stores `.fixed` and a nil container. That is a chosen folder, not iCloud
+            // being off. The phone uses `SystemUbiquityContainer` and does not take this branch.
+            // `.unavailable` is the case that still names the folder.
             return .unavailable(existing.url)
         }
         let fm = FileManager.default

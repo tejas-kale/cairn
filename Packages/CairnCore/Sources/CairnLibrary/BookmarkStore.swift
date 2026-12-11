@@ -91,7 +91,11 @@ public final class BookmarkStore: @unchecked Sendable {
                 return URL(fileURLWithPath: path, isDirectory: true)
             }
         }
+        #if os(macOS)
         return FileManager.default.homeDirectoryForCurrentUser
+        #else
+        return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        #endif
     }
 
     public func hasCustomBookmark(for key: FolderBookmarkKey) -> Bool {

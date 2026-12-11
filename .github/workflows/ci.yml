@@ -1,4 +1,4 @@
-# Tests on every push to main and every pull request (docs-only changes are skipped).
+# Tests and unsigned builds on every push to main and every pull request (docs-only changes are skipped).
 # CI never signs, archives or publishes: releases go out from the nightly TestFlight workflow or scripts/release.sh. See docs/ci.md.
 name: CI
 
@@ -33,7 +33,7 @@ jobs:
         working-directory: Packages/CairnCore
         run: |
           set -euo pipefail
-          xcodebuild -list || true
+          xcodebuild -list
           line=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1)
           echo "simulator: ${line}"
           udid=$(printf '%s\n' "$line" | sed -nE 's/.*\(([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\).*/\1/p')

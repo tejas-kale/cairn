@@ -11,8 +11,17 @@ public actor CoverCache {
 
     public static func defaultDirectoryURL(fileManager: FileManager = .default) -> URL {
         let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true)
+            ?? Self.cachesFallback(fileManager)
         return caches.appendingPathComponent("Cairn", isDirectory: true)
+    }
+
+    /// Used only when the caches directory cannot be resolved. `homeDirectoryForCurrentUser` is macOS-only.
+    private static func cachesFallback(_ fileManager: FileManager) -> URL {
+        #if os(macOS)
+        return fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true)
+        #else
+        return fileManager.temporaryDirectory.appendingPathComponent("Library/Caches", isDirectory: true)
+        #endif
     }
 
     public init(
