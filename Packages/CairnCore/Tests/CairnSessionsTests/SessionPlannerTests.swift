@@ -186,10 +186,18 @@ final class SessionPlannerTests: XCTestCase {
     }
 
     func testNextFreeEveningCanUseTheSlotOfTheSessionBeingMoved() async throws {
+        // Thursday has already started, so 21:00 is learned instead of the 18:00 fallback.
+        // Saturday's session is the one being moved, so it must not block its own slot.
         let client = makeClient()
         let item = UUID()
-        let saturday = date(2026, 12, 12, 21, 0)
-        let session = try await add(client, item: item, title: "Read: Saturday", start: saturday, minutes: 90)
+        try await add(client, item: item, title: "Read: Thursday", start: date(2026, 12, 10, 21, 0), minutes: 90)
+        let saturday = try await add(
+            client,
+            item: item,
+            title: "Read: Saturday",
+            start: date(2026, 12, 12, 21, 0),
+            minutes: 90
+        )
         let planner = makePlanner(client, fallback: clock(18, 0))
 
         let blocked = try await planner.nextFreeEvening(length: 90 * 60)
@@ -198,7 +206,7 @@ final class SessionPlannerTests: XCTestCase {
         XCTAssertEqual(utc.component(.hour, from: blocked), 21)
         XCTAssertEqual(utc.component(.minute, from: blocked), 0)
 
-        let freed = try await planner.nextFreeEvening(length: 90 * 60, ignoring: session.id)
+        let freed = try await planner.nextFreeEvening(length: 90 * 60, ignoring: saturday.id)
         XCTAssertEqual(utc.component(.month, from: freed), 12)
         XCTAssertEqual(utc.component(.day, from: freed), 12)
         XCTAssertEqual(utc.component(.hour, from: freed), 21)

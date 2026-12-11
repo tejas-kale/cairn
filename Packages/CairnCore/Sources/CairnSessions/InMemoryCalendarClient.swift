@@ -37,7 +37,7 @@ public final class InMemoryCalendarClient: CalendarClient, @unchecked Sendable {
     }
 
     public func requestFullAccess() async throws -> Bool {
-        try withState { state in
+        withState { state in
             switch state.access {
             case .full:
                 return true
