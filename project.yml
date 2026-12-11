@@ -109,6 +109,10 @@ targets:
         excludes:
           - Info.plist
           - CairniPhone.entitlements
+      # Shared with the Mac app: calendar sessions, notification actions and session wording.
+      - path: Apps/Cairn/SessionsModel.swift
+      - path: Apps/Cairn/NotificationDelegate.swift
+      - path: Apps/Cairn/SessionFormatting.swift
     dependencies:
       - package: CairnCore
         product: CairnModel
@@ -116,6 +120,10 @@ targets:
         product: CairnLibrary
       - package: CairnCore
         product: CairnQueue
+      - package: CairnCore
+        product: CairnNotifications
+      - package: CairnCore
+        product: CairnSessions
     settings:
       base:
         PRODUCT_NAME: Cairn

@@ -9,9 +9,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 
     private var openItemHandler: ((UUID) -> Void)?
     private var pendingItemID: UUID?
-    private var pushDeadlineHandler: ((UUID) -> Void)?
+    private var pushDeadlineHandler: (@MainActor (UUID) async -> Void)?
     private var pendingPushItemIDs: [UUID] = []
-    private var addSessionHandler: ((UUID) -> Void)?
+    private var addSessionHandler: (@MainActor (UUID) async -> Void)?
     private var pendingAddSessionItemIDs: [UUID] = []
 
     private override init() {
@@ -49,31 +49,33 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         )
     }
 
-    func setPushDeadlineHandler(_ handler: @escaping (UUID) -> Void) {
+    /// The handlers are awaited before the system is told the action is done, so the app is not
+    /// suspended mid-write when it was launched in the background to handle the action.
+    func setPushDeadlineHandler(_ handler: @escaping @MainActor (UUID) async -> Void) {
         pushDeadlineHandler = handler
         let pending = pendingPushItemIDs
         pendingPushItemIDs = []
-        pending.forEach(handler)
+        Task { for itemID in pending { await handler(itemID) } }
     }
 
-    func setAddSessionHandler(_ handler: @escaping (UUID) -> Void) {
+    func setAddSessionHandler(_ handler: @escaping @MainActor (UUID) async -> Void) {
         addSessionHandler = handler
         let pending = pendingAddSessionItemIDs
         pendingAddSessionItemIDs = []
-        pending.forEach(handler)
+        Task { for itemID in pending { await handler(itemID) } }
     }
 
-    private func handleAddSession(_ itemID: UUID) {
+    private func handleAddSession(_ itemID: UUID) async {
         if let addSessionHandler {
-            addSessionHandler(itemID)
+            await addSessionHandler(itemID)
         } else {
             pendingAddSessionItemIDs.append(itemID)
         }
     }
 
-    private func handlePushDeadline(_ itemID: UUID) {
+    private func handlePushDeadline(_ itemID: UUID) async {
         if let pushDeadlineHandler {
-            pushDeadlineHandler(itemID)
+            await pushDeadlineHandler(itemID)
         } else {
             pendingPushItemIDs.append(itemID)
         }
@@ -116,9 +118,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             if let itemID {
                 switch action {
                 case BehindAlertCategory.pushDeadlineAction:
-                    self.handlePushDeadline(itemID)
+                    await self.handlePushDeadline(itemID)
                 case BehindAlertCategory.addSessionAction:
-                    self.handleAddSession(itemID)
+                    await self.handleAddSession(itemID)
                 case UNNotificationDismissActionIdentifier:
                     break
                 default:

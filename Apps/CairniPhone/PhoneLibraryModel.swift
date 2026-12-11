@@ -1,9 +1,21 @@
 import Foundation
 import Observation
+import UserNotifications
 import CairnLibrary
 import CairnModel
+import CairnNotifications
+import CairnQueue
+import CairnSessions
 
-/// Reads and writes the shared iCloud Drive › Cairn library on the iPhone (spec-v2 §6, §7).
+/// The iPhone's tabs (spec-v2 §6).
+enum PhoneTab: Hashable {
+    case today
+    case now
+    case settings
+}
+
+/// Reads and writes the shared iCloud Drive › Cairn library on the iPhone (spec-v2 §6, §7),
+/// builds the Today snapshot, and sends Cairn's notifications (spec-v2 §3).
 @Observable
 @MainActor
 final class PhoneLibraryModel {
@@ -23,9 +35,32 @@ final class PhoneLibraryModel {
     private var openTask: Task<Void, Never>?
     private var generation = 0
     private var identityObserver: NSObjectProtocol?
+    private let scheduler: DeadlineReminderScheduler
+    private var todayTask: Task<Void, Never>?
+    private var pendingOpenItemID: UUID?
 
-    init(folderStore: LibraryFolderStore = LibraryFolderStore()) {
+    /// Calendar-backed sessions, shared with the Mac app's model.
+    let sessions = SessionsModel()
+
+    /// The Today tab (spec-v2 §6), rebuilt when the library or the calendar changes.
+    private(set) var today = TodaySnapshot.empty
+
+    /// The selected tab and each tab's navigation stack, so a notification can open an item page.
+    var selectedTab: PhoneTab = .today
+    var todayPath: [UUID] = []
+    var nowPath: [UUID] = []
+
+    /// A short confirmation shown at the bottom of the screen ("Moved to Tue 15 Dec, 21:00").
+    var toast: String?
+
+    init(
+        folderStore: LibraryFolderStore = LibraryFolderStore(),
+        scheduler: DeadlineReminderScheduler = DeadlineReminderScheduler(
+            behindAlertState: UserDefaultsBehindAlertStateStore()
+        )
+    ) {
         self.folderStore = folderStore
+        self.scheduler = scheduler
         identityObserver = NotificationCenter.default.addObserver(
             forName: .NSUbiquityIdentityDidChange,
             object: nil,
@@ -39,6 +74,9 @@ final class PhoneLibraryModel {
     var inProgressRows: [NowListRow] { snapshot.inProgressRows }
     var pausedRows: [NowListRow] { snapshot.pausedRows }
     var pace: PaceSettings { snapshot.config.pace }
+    var config: CairnConfig { snapshot.config }
+    var usualTimeFallback: ClockTime { sessions.usualTimeFallback(in: snapshot.config) }
+    var isReady: Bool { libraryStore != nil }
 
     func item(for id: UUID) -> StoredItem? {
         snapshot.items.first { $0.id == id }
@@ -70,6 +108,209 @@ final class PhoneLibraryModel {
 
     func drop(_ id: UUID, on date: CalendarDate = .today()) {
         mutate(id) { try $0.drop(on: .day(date)) }
+    }
+
+    /// Time to Start › Start: opens an attempt today.
+    func start(_ id: UUID, on date: CalendarDate = .today()) {
+        mutate(id) { try $0.startAttempt(on: date) }
+    }
+
+    func setDeadline(_ date: CalendarDate, for id: UUID) {
+        mutate(id) { item in
+            guard let deadline = item.deadline else { return }
+            item.deadline = Deadline(date: date, note: deadline.note)
+        }
+    }
+
+    /// Push Deadline: the projected finish + 3 days (spec-v2 §2), or nil when the item is not behind.
+    func pushToDate(for id: UUID, today: CalendarDate = .today()) -> CalendarDate? {
+        guard let item = item(for: id)?.item, item.deadline != nil else { return nil }
+        let status = DeadlineEngine.behindStatus(for: item, pace: pace, today: today)
+        return status.state == .none ? nil : status.pushToDate
+    }
+
+    // MARK: - Settings (Cairn.yaml)
+
+    func updateDeadlineReminders(_ settings: DeadlineReminderSettings) {
+        let parsed = DeadlineReminderScheduler.parseTime(settings.time)
+        let sanitized = DeadlineReminderSettings(
+            enabled: settings.enabled,
+            time: DeadlineReminderScheduler.formatTime(hour: parsed.hour, minute: parsed.minute)
+        )
+        guard sanitized != snapshot.config.deadlineReminders else { return }
+        if saveConfig(failureMessage: "Could not save deadline reminder settings", { $0.deadlineReminders = sanitized }) {
+            reconcileNotifications()
+        }
+    }
+
+    func updateBehindAlerts(_ enabled: Bool) {
+        guard enabled != snapshot.config.behindAlerts else { return }
+        if saveConfig(failureMessage: "Could not save behind alert settings", { $0.behindAlerts = enabled }) {
+            reconcileNotifications()
+        }
+    }
+
+    func updateSessionLength(minutes: Int) {
+        guard minutes > 0, minutes != snapshot.config.sessions.defaultLengthMinutes else { return }
+        saveConfig(failureMessage: "Could not save session settings") { $0.sessions.defaultLengthMinutes = minutes }
+    }
+
+    /// Pages, episodes or lessons per session (spec-v2 §4).
+    func updateAmountPerSession(_ keyPath: WritableKeyPath<SessionSettings, Int>, to amount: Int) {
+        let clamped = min(max(1, amount), 999)
+        guard clamped != snapshot.config.sessions[keyPath: keyPath] else { return }
+        saveConfig(failureMessage: "Could not save session settings") { $0.sessions[keyPath: keyPath] = clamped }
+    }
+
+    @discardableResult
+    private func saveConfig(failureMessage: String, _ change: (inout CairnConfig) -> Void) -> Bool {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return false
+        }
+        var updated = snapshot.config
+        change(&updated)
+        do {
+            try libraryStore.configStore.save(updated)
+            snapshot.config = updated
+            if errorMessage?.hasPrefix(failureMessage) == true {
+                errorMessage = nil
+            }
+            return true
+        } catch {
+            errorMessage = "\(failureMessage): \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    // MARK: - Today and notifications
+
+    /// Rebuilds the Today snapshot from the library and the calendar. Never prompts for calendar access.
+    func refreshToday() {
+        guard libraryStore != nil else { return }
+        let items = snapshot.items.map(\.item)
+        let pace = pace
+        let fallback = usualTimeFallback
+        let sessions = sessions
+        todayTask?.cancel()
+        todayTask = Task { @MainActor [weak self] in
+            let built = await sessions.todaySnapshot(items: items, pace: pace, usualTimeFallback: fallback)
+            guard !Task.isCancelled else { return }
+            self?.today = built
+            let choices = await sessions.rescheduleChoices(for: PhoneLibraryModel.sessionsWithMenus(in: built), usualTimeFallback: fallback)
+            guard !Task.isCancelled else { return }
+            self?.sessionChoices = choices
+        }
+    }
+
+    /// The reschedule choices of each session Today shows, by session ID.
+    private(set) var sessionChoices: [String: ItemSessionRow] = [:]
+
+    /// Up next, the first three of Coming Up, and every missed session.
+    static func sessionsWithMenus(in snapshot: TodaySnapshot) -> [Session] {
+        var sessions = [snapshot.nextSession].compactMap { $0 } + snapshot.laterSessions.prefix(3)
+        for row in snapshot.rows {
+            switch row.action {
+            case .catchUp(let missed?, _): sessions.append(missed)
+            case .move(let missed, _): sessions.append(missed)
+            default: break
+            }
+        }
+        return sessions
+    }
+
+    /// The same reconcile as the Mac (spec-v2 §3). The iPhone always sends; the first run asks for
+    /// notification permission. Behind-alert state is kept per device.
+    func reconcileNotifications() {
+        guard libraryStore != nil else { return }
+        let items = snapshot.items.map(\.item)
+        let pace = pace
+        let settings = snapshot.config.deadlineReminders
+        let behindAlerts = snapshot.config.behindAlerts
+        let scheduler = scheduler
+        Task {
+            _ = try? await scheduler.reconcile(
+                items: items,
+                pace: pace,
+                settings: settings,
+                behindAlerts: behindAlerts,
+                deviceSends: true
+            )
+        }
+    }
+
+    /// The iPhone sends Cairn's notifications, so it asks on first use rather than waiting for the
+    /// first reminder to schedule. iOS shows the prompt once; later calls return the stored answer.
+    private func requestNotificationPermission() {
+        Task {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        }
+    }
+
+    /// Asks for calendar access on first use and loads the calendars, then rebuilds Today.
+    func prepareSessions() async {
+        await sessions.prepare(usualTimeFallback: usualTimeFallback)
+        refreshToday()
+    }
+
+    // MARK: - Behind alert actions (spec-v2 §3)
+
+    /// Push Deadline from the lock screen: projected finish + 3 days, without opening the app.
+    func pushDeadlineFromBehindAlert(itemID: UUID) async {
+        guard await waitForLibrary() else { return }
+        guard let date = pushToDate(for: itemID) else { return }
+        setDeadline(date, for: itemID)
+    }
+
+    /// Add Session from the lock screen: the next free evening, usual time, default length.
+    func addSessionFromBehindAlert(itemID: UUID) async {
+        guard await waitForLibrary(), let item = item(for: itemID)?.item else { return }
+        do {
+            try await sessions.bookNextFreeEvening(
+                for: item,
+                lengthMinutes: snapshot.config.sessions.defaultLengthMinutes,
+                usualTimeFallback: usualTimeFallback
+            )
+            refreshToday()
+        } catch {
+            errorMessage = "Could not add a session for \(item.title): \(error.localizedDescription)"
+        }
+    }
+
+    /// Waits up to 20 seconds for the library to open, as when iOS launched Cairn for an action.
+    private func waitForLibrary() async -> Bool {
+        for _ in 0..<40 {
+            if libraryStore != nil { return true }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return libraryStore != nil
+    }
+
+    /// Open, or a tap on any Cairn notification: the item page.
+    func openItem(_ itemID: UUID) {
+        guard libraryStore != nil else {
+            pendingOpenItemID = itemID
+            return
+        }
+        guard item(for: itemID) != nil else { return }
+        selectedTab = .now
+        nowPath = [itemID]
+    }
+
+    private func drainPendingActions() {
+        if let open = pendingOpenItemID {
+            pendingOpenItemID = nil
+            openItem(open)
+        }
+    }
+
+    /// Shows a short confirmation, cleared after a few seconds.
+    func showToast(_ text: String) {
+        toast = text
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            if self?.toast == text { self?.toast = nil }
+        }
     }
 
     /// Writes one item file through the same store as the Mac, then reloads.
@@ -129,6 +370,8 @@ final class PhoneLibraryModel {
                 if self.errorMessage?.hasPrefix("Refresh failed:") == true {
                     self.errorMessage = nil
                 }
+                self.reconcileNotifications()
+                self.refreshToday()
             }
         }
     }
@@ -176,6 +419,11 @@ final class PhoneLibraryModel {
             libraryStore = LibraryStore(root: url)
             phase = .ready
             startWatcher(at: location, generation: generation)
+            sessions.onCalendarChange = { [weak self] in self?.refreshToday() }
+            requestNotificationPermission()
+            reconcileNotifications()
+            refreshToday()
+            drainPendingActions()
         }
     }
 
