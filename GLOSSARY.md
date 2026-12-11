@@ -70,8 +70,16 @@ The latest day to start an item and still finish it by its deadline at the user'
 _Avoid_: Reminder date
 
 **Deadline reminder**:
-The single Mac notification Cairn sends on an item's start-by date, saying it is time to start.
+The single notification Cairn sends on an item's start-by date, saying it is time to start.
 _Avoid_: Alert, nudge
+
+**Behind**:
+An in-progress item with a deadline that, at the user's pace from today, would finish after its start-by slack runs out (deadline − 3 days). It is "will miss" once it would finish after the deadline itself. Items without a deadline are never behind.
+_Avoid_: Late, overdue, falling behind (as a status)
+
+**Behind alert**:
+The notification Cairn sends when an item first becomes behind, and once more if it gets to "will miss". Logging progress resets it.
+_Avoid_: Nudge, warning
 
 **Missed deadline**:
 A deadline that passed before the item was finished. The user is asked once to keep the item, set a new date or drop it.
@@ -124,3 +132,26 @@ _Avoid_: Abandoned, did not finish, DNF
 **Reason added**:
 A short note saying where an item came from, such as who recommended it.
 _Avoid_: Source (that means the link to its page online)
+
+## Sessions and devices
+
+**Session**:
+A block of time booked to work on one item, kept as an event in the user's calendar and linked back to the item. Cairn writes it through Apple Calendar, so a Google account added there is covered too.
+_Avoid_: Slot, appointment, reading time
+
+**Missed session**:
+A session that ended with no progress logged on its item since it started. Cairn offers a reschedule but sends no notification.
+_Avoid_: Skipped session
+
+**Usual time**:
+The start time Cairn uses for new sessions, learned from the times the user books sessions at. "Next free evening" is the next day with a session's length free from the usual time.
+_Avoid_: Preferred slot, evening window
+
+**Amount per session**:
+How much of an item the user gets through in one session for each type, such as 45 pages, 2 episodes or 1 lesson. It turns a deadline into the number of sessions needed.
+_Avoid_: Session pace (pace is per day)
+
+**Today view**:
+The short list of what needs the user now: the next session, the items that are behind or have a missed session, and the in-progress items with a quick +1. It is the Mac menu bar panel and the iPhone app's first tab.
+_Avoid_: Dashboard, home, overview
+

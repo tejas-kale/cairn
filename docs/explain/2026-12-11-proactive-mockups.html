@@ -1,0 +1,1404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cairn: proactive features on Mac and iPhone (mockups)</title>
+<style>
+  /* ── tokens: the house style (Ink, serif headings). Pages change nothing here. ───────────── */
+  :root {
+    color-scheme: light;
+    --bg: #FFFFFF;  --surface: #FFFFFF;  --sunken: #F2F4F4;
+    --text: #16181A;  --muted: #5A6066;  --border: #D8DBDD;
+    --accent: #0F6E5A;  --accent-ink: #0C5F4E;  --on-accent: #FFFFFF;
+    --good: #1B7A44;  --warn: #8A5A00;  --bad: #B3261E;
+    --series-1: #0F6E5A;  --series-2: #C2410C;  --series-3: #3B5BA9;  --series-4: #8E3B8A;  --series-5: #6B7280;
+    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-head: ui-serif, "Iowan Old Style", Charter, Georgia, serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --radius: 8px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #131516;  --surface: #1B1E20;  --sunken: #0D0F10;
+      --text: #ECEDEE;  --muted: #A1A7AD;  --border: #30353A;
+      --accent: #4FC3A1;  --accent-ink: #6AD1B2;  --on-accent: #06261D;
+      --good: #62C98B;  --warn: #E0B04C;  --bad: #F28B82;
+      --series-1: #4FC3A1;  --series-2: #F29B66;  --series-3: #8FA8F0;  --series-4: #D58BD0;  --series-5: #9CA3AF;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #131516;  --surface: #1B1E20;  --sunken: #0D0F10;
+    --text: #ECEDEE;  --muted: #A1A7AD;  --border: #30353A;
+    --accent: #4FC3A1;  --accent-ink: #6AD1B2;  --on-accent: #06261D;
+    --good: #62C98B;  --warn: #E0B04C;  --bad: #F28B82;
+    --series-1: #4FC3A1;  --series-2: #F29B66;  --series-3: #8FA8F0;  --series-4: #D58BD0;  --series-5: #9CA3AF;
+  }
+
+  /* ── base ──────────────────────────────────────────────────────────── */
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 40px 16px 96px; background: var(--bg); color: var(--text);
+         font: 16px/1.6 var(--font-body); -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 36px; }
+  main > * { max-width: 720px; }
+  main > .wide { max-width: none; }
+  h1, h2, h3 { font-family: var(--font-head); line-height: 1.25; margin: 0; }
+  h1 { font-size: 30px; margin-bottom: 8px; }
+  h2 { font-size: 21px; margin: 40px 0 12px; scroll-margin-top: 20px; }
+  h3 { font-size: 16px; margin: 20px 0 6px; }
+  p, ul, ol { margin: 0 0 12px; }
+  a { color: var(--accent-ink); }
+  code { font-family: var(--font-mono); font-size: 0.86em; background: var(--sunken); padding: 1px 4px; border-radius: 4px; }
+  .eyebrow, .meta { font: 12px var(--font-mono); color: var(--muted); letter-spacing: 0.04em; }
+  .eyebrow { text-transform: uppercase; margin-bottom: 8px; }
+  .meta { margin-bottom: 20px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .btn { border: 1px solid var(--border); background: var(--surface); border-radius: 6px; padding: 4px 10px; font-size: 13px; }
+  .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ── frame ─────────────────────────────────────────────────────────── */
+  .answer, .next { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent);
+                   border-radius: var(--radius); padding: 14px 16px; }
+  .answer > :last-child, .next > :last-child, .note > :last-child { margin-bottom: 0; }
+  .label { font: 600 11px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); margin-bottom: 4px; }
+  .next { margin-top: 40px; }
+  nav[data-part="nav"] { position: sticky; top: 24px; align-self: start; font-size: 13px; }
+  nav[data-part="nav"] a { display: block; padding: 4px 0 4px 10px; border-left: 2px solid var(--border); color: var(--muted); text-decoration: none; }
+  nav[data-part="nav"] a:hover { color: var(--text); border-color: var(--accent); }
+  nav[data-part="nav"] .btn { margin-top: 16px; }
+  .prov { margin-top: 48px; border-top: 1px solid var(--border); padding-top: 12px; font-size: 13px; color: var(--muted); }
+  .prov summary { cursor: pointer; }
+  .prov dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; margin: 12px 0 0; }
+  .prov dt { font-family: var(--font-mono); font-size: 12px; }
+  .prov dd { margin: 0; }
+  .prov ul { margin: 0; padding-left: 18px; }
+
+  /* ── components ────────────────────────────────────────────────────── */
+  .note { border: 1px solid var(--border); background: var(--sunken); border-radius: var(--radius); padding: 10px 14px; margin: 0 0 12px; font-size: 15px; }
+  .note.warn { border-color: var(--warn); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 0 0 12px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font: 600 12px var(--font-mono); color: var(--muted); }
+  .scroll { overflow-x: auto; }
+  figure { margin: 0 0 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13px; margin-bottom: 10px; }
+  .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 0 0 16px; }
+  .option { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
+  .option:has([data-pick]:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .option h3 { margin: 0; }
+  .option p { margin: 0; }
+  .pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; cursor: pointer; margin: 2px 4px 2px 0; }
+  .pick:has(:checked) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .option .pick { margin-top: auto; align-self: flex-start; }
+  .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  .reply { margin-top: 24px; background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); padding: 12px 14px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.12); }
+  .reply pre { white-space: pre-wrap; margin: 6px 0 8px; max-height: 9em; overflow-y: auto; font: 13px var(--font-mono); background: var(--sunken); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+  .reply textarea { width: 100%; min-height: 2.6em; font: 14px var(--font-body); color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+
+  @media (max-width: 860px) {
+    .page { grid-template-columns: 1fr; gap: 0; }
+    nav[data-part="nav"] { display: none; }
+    body { padding-top: 24px; }
+  }
+  @media print {
+    nav[data-part="nav"], .reply, [data-theme-toggle] { display: none; }
+    .page { display: block; }
+  }
+
+  /* ══ Native mock layer ══════════════════════════════════════════════
+     The mockups use Apple's system colours (not the page tokens) so they read as
+     macOS 26 / iOS 26 apps. Cairn's own accent comes from Assets.xcassets/AccentColor. */
+  :root {
+    --tint: #2E7D5B;
+    --m-label: rgb(0 0 0 / .85); --m-sec: rgb(0 0 0 / .50); --m-ter: rgb(0 0 0 / .26);
+    --m-sep: rgb(0 0 0 / .10); --m-win: #FFFFFF; --m-side: rgb(240 240 242 / .82); --m-bar: rgb(246 246 246 / .80);
+    --m-pop: rgb(250 250 250 / .86); --m-ctl: #FFFFFF; --m-ctl-edge: rgb(0 0 0 / .14); --m-quat: rgb(0 0 0 / .05);
+    --m-fill: rgb(0 0 0 / .045); --orange: #FF9500; --red: #FF3B30; --blue: #007AFF; --purple: #AF52DE;
+    --desk: linear-gradient(160deg, #9FC7B4 0%, #6E9AA8 45%, #44617A 100%);
+    --i-bg: #F2F2F7; --i-cell: #FFFFFF; --i-sep: rgb(60 60 67 / .22); --i-sec: rgb(60 60 67 / .60); --i-label: #000;
+    --i-fill: rgb(120 120 128 / .16); --i-glass: rgb(255 255 255 / .72); --i-menu: rgb(248 248 248 / .96); --i-orange: #FF9500;
+    --mock-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --tint: #3FA57A;
+    --m-label: rgb(255 255 255 / .85); --m-sec: rgb(255 255 255 / .55); --m-ter: rgb(255 255 255 / .25);
+    --m-sep: rgb(255 255 255 / .10); --m-win: #1E1E1E; --m-side: rgb(44 44 46 / .82); --m-bar: rgb(30 30 30 / .70);
+    --m-pop: rgb(40 40 42 / .86); --m-ctl: rgb(255 255 255 / .12); --m-ctl-edge: rgb(255 255 255 / .08); --m-quat: rgb(255 255 255 / .06);
+    --m-fill: rgb(255 255 255 / .06); --orange: #FF9F0A; --red: #FF453A; --blue: #0A84FF; --purple: #BF5AF2;
+    --desk: linear-gradient(160deg, #2E4A40 0%, #22394A 50%, #121C28 100%);
+    --i-bg: #000; --i-cell: #1C1C1E; --i-sep: rgb(84 84 88 / .6); --i-sec: rgb(235 235 245 / .6); --i-label: #fff;
+    --i-fill: rgb(118 118 128 / .24); --i-glass: rgb(40 40 42 / .72); --i-menu: rgb(44 44 46 / .96); --i-orange: #FF9F0A;
+  } }
+  :root[data-theme="dark"] {
+    --tint: #3FA57A;
+    --m-label: rgb(255 255 255 / .85); --m-sec: rgb(255 255 255 / .55); --m-ter: rgb(255 255 255 / .25);
+    --m-sep: rgb(255 255 255 / .10); --m-win: #1E1E1E; --m-side: rgb(44 44 46 / .82); --m-bar: rgb(30 30 30 / .70);
+    --m-pop: rgb(40 40 42 / .86); --m-ctl: rgb(255 255 255 / .12); --m-ctl-edge: rgb(255 255 255 / .08); --m-quat: rgb(255 255 255 / .06);
+    --m-fill: rgb(255 255 255 / .06); --orange: #FF9F0A; --red: #FF453A; --blue: #0A84FF; --purple: #BF5AF2;
+    --desk: linear-gradient(160deg, #2E4A40 0%, #22394A 50%, #121C28 100%);
+    --i-bg: #000; --i-cell: #1C1C1E; --i-sep: rgb(84 84 88 / .6); --i-sec: rgb(235 235 245 / .6); --i-label: #fff;
+    --i-fill: rgb(118 118 128 / .24); --i-glass: rgb(40 40 42 / .72); --i-menu: rgb(44 44 46 / .96); --i-orange: #FF9F0A;
+  }
+
+  .mk { font-family: var(--mock-font); -webkit-font-smoothing: antialiased; line-height: 1.3; text-align: left; position: relative; }
+  .mk button { font-family: var(--mock-font); }
+  .mk svg.ic { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.12em; flex: none; }
+  .mk .sec { color: var(--m-sec); }  .mk .ter { color: var(--m-ter); }  .mk .orange { color: var(--orange); }
+  .mk .tabnum { font-variant-numeric: tabular-nums; }
+
+  /* macOS desktop */
+  .desk { width: 860px; height: 580px; background: var(--desk); border-radius: 10px; overflow: hidden; font-size: 13px; color: var(--m-label); }
+  .menubar { height: 26px; display: flex; align-items: center; gap: 18px; padding: 0 14px; background: var(--m-bar);
+             backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6); font-size: 13px; }
+  .menubar b { font-weight: 700; }
+  .menubar .right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+  .mbitem { border: 0; background: none; padding: 2px 6px; border-radius: 5px; display: inline-flex; align-items: center; gap: 4px; color: var(--m-label); position: relative; }
+  .mbitem.on { background: rgb(127 127 127 / .28); }
+  .mbitem .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--orange); position: absolute; right: 2px; top: 3px; }
+  .menubar-glyph { width: 16px; height: 16px; }
+
+  /* MenuBarExtra window (.menuBarExtraStyle(.window)) */
+  .mbx { position: absolute; top: 31px; right: 128px; width: 340px; max-height: 530px; overflow-y: auto; background: var(--m-pop);
+         backdrop-filter: blur(40px) saturate(1.8); -webkit-backdrop-filter: blur(40px) saturate(1.8);
+         border-radius: 14px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .22), 0 12px 40px rgb(0 0 0 / .28); padding: 10px 0 6px; z-index: 5; }
+  .mbx[hidden] { display: none; }
+  .mbx-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 14px 8px; }
+  .mbx-head h4 { margin: 0; font-size: 15px; font-weight: 700; }
+  .mbx-sec { padding: 6px 14px 2px; font-size: 11px; font-weight: 600; color: var(--m-sec); display: flex; align-items: center; gap: 5px; }
+  .mrow { padding: 6px 14px; display: flex; gap: 10px; align-items: center; border-radius: 8px; margin: 0 5px; padding-left: 9px; padding-right: 9px; }
+  .mrow:hover { background: var(--m-fill); }
+  .mrow .grow { flex: 1; min-width: 0; }
+  .mrow .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mrow .t.link { cursor: pointer; }
+  .mrow .s { font-size: 11px; color: var(--m-sec); margin-top: 1px; }
+  .mrow .s.orange { color: var(--orange); }
+  .mrow .btns { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .mtime { font-variant-numeric: tabular-nums; font-weight: 600; width: 44px; flex: none; }
+  .mtime small { display: block; font-weight: 400; font-size: 10px; color: var(--m-sec); }
+  .mtile { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-size: 14px; flex: none; margin-top: 1px; }
+  .mdiv { height: 1px; background: var(--m-sep); margin: 6px 14px; }
+  .mfoot { display: flex; justify-content: space-between; align-items: center; padding: 2px 14px 2px; font-size: 13px; }
+  .mfoot .kb { color: var(--m-ter); }
+  .mfoot-row { padding: 3px 9px; margin: 0 5px; border-radius: 6px; display: flex; justify-content: space-between; cursor: default; }
+  .mfoot-row:hover { background: var(--tint); color: #fff; }
+  .mfoot-row:hover .kb { color: rgb(255 255 255 / .7); }
+
+  /* macOS controls */
+  .m-btn { height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--m-ctl); color: var(--m-label);
+           box-shadow: 0 0 0 .5px var(--m-ctl-edge), 0 .5px 1.5px rgb(0 0 0 / .12); font-size: 13px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .m-btn.sm { height: 19px; padding: 0 7px; font-size: 11px; border-radius: 5px; }
+  .m-btn.pri { background: var(--tint); color: #fff; box-shadow: 0 .5px 1.5px rgb(0 0 0 / .2); }
+  .m-btn.split { padding-right: 4px; }
+  .m-btn .chev { opacity: .6; font-size: 9px; padding-left: 4px; border-left: .5px solid var(--m-ctl-edge); margin-left: 2px; }
+  .m-btn.ghost { background: none; box-shadow: none; color: var(--m-sec); padding: 0 4px; }
+  .m-btn.ghost:hover { background: var(--m-fill); }
+  .m-field { height: 20px; width: 52px; border: 0; border-radius: 5px; background: var(--m-ctl); color: var(--m-label); padding: 0 6px; font-size: 12px;
+             box-shadow: inset 0 0 0 .5px var(--m-ctl-edge); font-variant-numeric: tabular-nums; font-family: var(--mock-font); }
+  .m-field:focus { outline: 3px solid color-mix(in srgb, var(--tint) 45%, transparent); outline-offset: 0; }
+  .m-switch { width: 26px; height: 15px; border-radius: 8px; background: rgb(127 127 127 / .3); position: relative; border: 0; padding: 0; flex: none; }
+  .m-switch::after { content: ""; position: absolute; top: 1px; left: 1px; width: 13px; height: 13px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: left .15s; }
+  .m-switch[aria-checked="true"] { background: var(--tint); }
+  .m-switch[aria-checked="true"]::after { left: 12px; }
+  .m-popup { height: 22px; padding: 0 6px 0 9px; border: 0; border-radius: 6px; background: var(--m-ctl); color: var(--m-label); box-shadow: 0 0 0 .5px var(--m-ctl-edge), 0 .5px 1.5px rgb(0 0 0 / .12); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+  .m-popup .ud { font-size: 9px; line-height: 7px; display: inline-flex; flex-direction: column; color: var(--m-sec); }
+  .caldot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+
+  /* macOS popover and menu */
+  .m-popover { position: absolute; z-index: 20; background: var(--m-pop); backdrop-filter: blur(40px) saturate(1.8); -webkit-backdrop-filter: blur(40px) saturate(1.8);
+               border-radius: 12px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .22), 0 10px 32px rgb(0 0 0 / .28); padding: 14px; width: 270px; font-size: 13px; color: var(--m-label); }
+  .m-popover::before { content: ""; position: absolute; top: -7px; left: var(--arrow, 30px); width: 14px; height: 14px; background: inherit; transform: rotate(45deg); border-radius: 2px; box-shadow: -.5px -.5px 0 rgb(0 0 0 / .12); }
+  .m-popover h5 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+  .m-popover p { margin: 0 0 10px; font-size: 12px; color: var(--m-sec); line-height: 1.4; }
+  .m-popover .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
+  .m-popover .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .m-menu { position: absolute; z-index: 25; min-width: 220px; background: color-mix(in srgb, var(--m-win) 96%, transparent); backdrop-filter: blur(40px) saturate(1.8); -webkit-backdrop-filter: blur(40px) saturate(1.8);
+            border-radius: 10px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .22), 0 10px 32px rgb(0 0 0 / .28); padding: 5px; font-size: 13px; color: var(--m-label); }
+  .m-menu button small { display: block; font-size: 11px; line-height: 1.3; }
+  .m-menu button { display: flex; width: 100%; border: 0; background: none; text-align: left; padding: 3px 10px; border-radius: 5px; color: inherit; gap: 10px; justify-content: space-between; }
+  .m-menu button:hover { background: var(--tint); color: #fff; }
+  .m-menu button:hover .sec, .m-menu button:hover .orange { color: rgb(255 255 255 / .75); }
+  .m-menu button.destr { color: var(--red); }
+  .m-menu button.destr:hover { color: #fff; background: var(--red); }
+  .m-menu hr { border: 0; height: 1px; background: var(--m-sep); margin: 4px 8px; }
+  .m-menu .hdr { font-size: 11px; color: var(--m-sec); padding: 3px 10px 1px; font-weight: 600; }
+
+  /* mini month calendar (graphical DatePicker) */
+  .mcal { user-select: none; }
+  .mcal .hd { display: flex; align-items: center; justify-content: space-between; font-weight: 600; margin-bottom: 6px; }
+  .mcal .hd button { border: 0; background: none; color: var(--tint); font-size: 15px; padding: 0 6px; }
+  .mcal .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 12px; }
+  .mcal .wd { font-size: 10px; color: var(--m-sec); font-weight: 600; }
+  .mcal .d { border: 0; background: none; border-radius: 50%; aspect-ratio: 1; font-size: 12px; color: inherit; padding: 0; font-variant-numeric: tabular-nums; }
+  .mcal .d:hover { background: var(--m-fill); }
+  .mcal .d.today { color: var(--tint); font-weight: 700; }
+  .mcal .d.sel { background: var(--tint); color: #fff; font-weight: 600; }
+  .mcal .d.past { color: var(--m-ter); pointer-events: none; }
+  .stepper { display: inline-flex; align-items: center; gap: 4px; }
+  .stepper .arrows { display: inline-flex; flex-direction: column; border-radius: 5px; box-shadow: 0 0 0 .5px var(--m-ctl-edge); background: var(--m-ctl); overflow: hidden; }
+  .stepper .arrows button { border: 0; background: none; font-size: 7px; line-height: 9px; height: 10px; width: 14px; padding: 0; color: var(--m-sec); }
+  .stepper .val { min-width: 48px; text-align: center; height: 20px; line-height: 20px; border-radius: 5px; background: var(--m-ctl); box-shadow: inset 0 0 0 .5px var(--m-ctl-edge); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .clash { font-size: 11px; color: var(--orange); }
+
+  /* macOS notification banner */
+  .m-banner { position: absolute; top: 34px; right: 10px; width: 344px; background: var(--m-pop); backdrop-filter: blur(40px) saturate(1.8); -webkit-backdrop-filter: blur(40px) saturate(1.8);
+              border-radius: 18px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .18), 0 10px 30px rgb(0 0 0 / .25); padding: 11px 12px; display: flex; gap: 10px; z-index: 30; font-size: 13px; cursor: pointer;
+              animation: slidein .35s ease; }
+  .m-banner[hidden] { display: none; }
+  @keyframes slidein { from { transform: translateX(380px); } to { transform: none; } }
+  .m-banner .app { width: 34px; height: 34px; flex: none; }
+  .m-banner .meta2 { display: flex; justify-content: space-between; font-size: 11px; color: var(--m-sec); }
+  .m-banner b { display: block; font-weight: 600; }
+  .m-banner .body { font-size: 12px; line-height: 1.35; }
+  .m-banner .opts { position: absolute; right: 12px; bottom: -28px; display: none; }
+  .m-banner:hover .opts { display: block; }
+  .m-banner .close { position: absolute; left: -6px; top: -6px; width: 18px; height: 18px; border-radius: 50%; border: 0; background: var(--m-pop); box-shadow: 0 0 0 .5px rgb(0 0 0 / .2); font-size: 10px; display: none; padding: 0; }
+  .m-banner:hover .close { display: block; }
+
+  /* macOS window */
+  .mwin { position: absolute; background: var(--m-win); border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 .5px rgb(0 0 0 / .25), 0 20px 50px rgb(0 0 0 / .3); display: flex; font-size: 13px; color: var(--m-label); }
+  .mwin.static { position: relative; }
+  .mwin .side { width: 180px; flex: none; background: var(--m-side); padding: 44px 8px 8px; border-right: .5px solid var(--m-sep); position: relative; }
+  .mwin .lights { position: absolute; top: 16px; left: 16px; display: flex; gap: 8px; }
+  .mwin .lights i { width: 12px; height: 12px; border-radius: 50%; background: #FF5F57; display: block; box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .15); }
+  .mwin .lights i:nth-child(2) { background: #FEBC2E; } .mwin .lights i:nth-child(3) { background: #28C840; }
+  .mwin .side a { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 7px; color: var(--m-label); text-decoration: none; cursor: default; }
+  .mwin .side a.sel { background: rgb(127 127 127 / .2); }
+  .mwin .side a svg { color: var(--tint); }
+  .mwin .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .mwin .tb { height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: .5px solid var(--m-sep); flex: none; }
+  .mwin .tb .title { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+  .mwin .tb .back { color: var(--m-sec); font-size: 15px; }
+  .mwin .tb .search { margin-left: auto; width: 170px; height: 26px; border-radius: 13px; background: var(--m-quat); box-shadow: inset 0 0 0 .5px var(--m-sep); display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--m-sec); font-size: 12px; }
+  .mwin .tb .tbtn { width: 30px; height: 26px; border-radius: 13px; display: grid; place-items: center; color: var(--m-sec); background: var(--m-quat); box-shadow: inset 0 0 0 .5px var(--m-sep); }
+  .mwin .content { flex: 1; overflow-y: auto; padding: 18px 22px; }
+  .capsule { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 99px; background: var(--m-quat); box-shadow: inset 0 0 0 .5px var(--m-sep); white-space: nowrap; }
+  .capsule.orange { background: color-mix(in srgb, var(--orange) 16%, transparent); box-shadow: none; color: var(--orange); font-weight: 600; }
+  .dsec { margin: 18px 0 0; }
+  .dsec .hdr { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .dsec .hdr h6 { font-size: 13px; font-weight: 700; margin: 0; flex: 1; }
+  .dbox { background: var(--m-quat); border-radius: 8px; padding: 10px; }
+  .dbox + .dbox { margin-top: 6px; }
+  .srow { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-top: .5px solid var(--m-sep); }
+  .srow:first-child { border-top: 0; }
+
+  /* Settings window */
+  .msettings { width: 560px; margin: 0 auto; flex-direction: column; }
+  .msettings .tbar { height: 52px; display: flex; align-items: center; justify-content: center; font-weight: 700; position: relative; border-bottom: .5px solid var(--m-sep); background: var(--m-side); }
+  .msettings .tbar .lights { top: 20px; }
+  .msettings .form { padding: 18px 22px; background: var(--m-win); }
+  .fsec { margin-bottom: 18px; }
+  .fsec h6 { font-size: 13px; font-weight: 700; margin: 0 0 6px 4px; }
+  .fsec .grp { background: var(--m-quat); border-radius: 9px; box-shadow: inset 0 0 0 .5px var(--m-sep); }
+  .fsec .fr { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-top: .5px solid var(--m-sep); gap: 12px; }
+  .fsec .fr:first-child { border-top: 0; }
+  .fsec .fr.new { box-shadow: inset 3px 0 0 var(--tint); }
+  .fsec .foot { font-size: 11px; color: var(--m-sec); margin: 6px 4px 0; line-height: 1.35; }
+  .fsec.collapsed .grp { opacity: .5; }
+
+  /* ── iPhone ─────────────────────────────────────────────────────────── */
+  .phones { display: flex; gap: 28px; justify-content: center; flex-wrap: wrap; }
+  .phone-wrap { width: 314px; height: 680px; flex: none; }
+  .phone-wrap .cap { text-align: center; font-size: 13px; color: var(--muted); margin-top: 4px; font-family: var(--font-body); }
+  .phone { width: 393px; height: 852px; transform: scale(.78); transform-origin: 0 0; border-radius: 62px; background: #111; padding: 12px; box-shadow: 0 0 0 2px #3a3a3c, 0 20px 40px rgb(0 0 0 / .25); }
+  .screen { width: 369px; height: 828px; border-radius: 52px; overflow: hidden; position: relative; background: var(--i-bg); color: var(--i-label); font-size: 17px; }
+  .island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 120px; height: 34px; border-radius: 20px; background: #000; z-index: 50; }
+  .sbar { height: 54px; display: flex; align-items: center; justify-content: space-between; padding: 6px 30px 0 40px; font-weight: 600; font-size: 16px; position: relative; z-index: 40; }
+  .sbar .ind { display: flex; gap: 6px; align-items: center; }
+  .sbar .bat { width: 25px; height: 12px; border-radius: 4px; border: 1.5px solid currentColor; opacity: .9; position: relative; }
+  .sbar .bat::after { content: ""; position: absolute; inset: 1.5px; right: 6px; background: currentColor; border-radius: 1.5px; }
+  .home-ind { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 136px; height: 5px; border-radius: 3px; background: var(--i-label); opacity: .85; z-index: 60; }
+
+  /* iOS app chrome */
+  .iview { position: absolute; inset: 0; overflow-y: auto; padding-bottom: 110px; scrollbar-width: none; }
+  .iview::-webkit-scrollbar { display: none; }
+  .navbar { padding: 4px 20px 6px; display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+  .navbar .back { color: var(--tint); display: flex; align-items: center; gap: 2px; border: 0; background: var(--i-glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); height: 40px; padding: 0 14px 0 10px; border-radius: 20px; font-size: 17px; box-shadow: 0 1px 6px rgb(0 0 0 / .08); }
+  .navbar .round { width: 40px; height: 40px; border-radius: 20px; border: 0; background: var(--i-glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); display: grid; place-items: center; color: var(--i-label); box-shadow: 0 1px 6px rgb(0 0 0 / .08); font-size: 19px; }
+  .ltitle { font-size: 34px; font-weight: 700; letter-spacing: .01em; padding: 0 20px; margin: 2px 0 0; }
+  .lsub { padding: 0 20px; color: var(--i-sec); font-size: 15px; margin-bottom: 8px; }
+  .ihdr { font-size: 13px; text-transform: none; font-weight: 600; color: var(--i-sec); padding: 18px 36px 7px; display: flex; gap: 6px; align-items: center; }
+  .ihdr.orange { color: var(--i-orange); }
+  .igroup { background: var(--i-cell); border-radius: 26px; margin: 0 16px; overflow: hidden; }
+  .ifoot { font-size: 13px; color: var(--i-sec); padding: 7px 36px 0; line-height: 1.35; }
+  .icell { display: flex; align-items: center; gap: 12px; padding: 11px 18px; min-height: 52px; position: relative; }
+  .icell + .icell::before { content: ""; position: absolute; top: 0; left: 18px; right: 0; height: .5px; background: var(--i-sep); }
+  .icell .grow { flex: 1; min-width: 0; }
+  .icell .t { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icell .t.b { font-weight: 600; }
+  .icell .s { font-size: 15px; color: var(--i-sec); margin-top: 1px; }
+  .icell .s.orange { color: var(--i-orange); }
+  .icell .chev { color: var(--i-sec); opacity: .6; font-size: 15px; }
+  .icell.tap { cursor: pointer; }
+  .icell.tap:active { background: var(--i-fill); }
+  .icell .btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .icell .val { color: var(--i-sec); }
+  .itime { width: 54px; flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .itime small { display: block; font-size: 13px; font-weight: 400; color: var(--i-sec); }
+  .i-btn { border: 0; border-radius: 99px; padding: 7px 14px; font-size: 15px; font-weight: 600; background: var(--i-fill); color: var(--tint); white-space: nowrap; }
+  .i-btn.pri { background: var(--tint); color: #fff; }
+  .i-btn.big { width: 100%; padding: 14px; font-size: 17px; border-radius: 99px; }
+  .i-btn.plain { background: none; padding: 7px 4px; }
+  .i-link { color: var(--tint); }
+  .i-switch { width: 51px; height: 31px; border-radius: 16px; background: var(--i-fill); position: relative; border: 0; padding: 0; flex: none; }
+  .i-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgb(0 0 0 / .2); transition: left .18s; }
+  .i-switch[aria-checked="true"] { background: #34C759; }
+  .i-switch[aria-checked="true"]::after { left: 22px; }
+  .tabbar { position: absolute; left: 20px; right: 20px; bottom: 24px; height: 62px; border-radius: 31px; background: var(--i-glass);
+            backdrop-filter: blur(24px) saturate(1.8); -webkit-backdrop-filter: blur(24px) saturate(1.8); box-shadow: 0 0 0 .5px rgb(0 0 0 / .08), 0 6px 20px rgb(0 0 0 / .12);
+            display: flex; padding: 4px; z-index: 30; }
+  .tabbar button { flex: 1; border: 0; background: none; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 600; color: var(--i-label); }
+  .tabbar button svg.ic { font-size: 23px; }
+  .tabbar button.on { color: var(--tint); background: var(--i-fill); }
+  .tabbar .badge { position: absolute; margin: -22px 0 0 22px; background: var(--red); color: #fff; font-size: 11px; min-width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; padding: 0 5px; }
+  .tabbar button { position: relative; }
+  .posfield { display: inline-flex; align-items: center; gap: 6px; }
+  .posfield input { width: 64px; height: 34px; border: 0; border-radius: 10px; background: var(--i-fill); color: var(--i-label); font-size: 17px; text-align: center; font-variant-numeric: tabular-nums; font-family: var(--mock-font); }
+
+  /* iOS Today: hero card, tiles, progress bars */
+  .hero { margin: 6px 16px 0; border-radius: 30px; padding: 18px 18px 16px; color: #fff;
+          background: linear-gradient(150deg, color-mix(in srgb, var(--tint) 88%, white) 0%, var(--tint) 45%, color-mix(in srgb, var(--tint) 62%, black) 100%);
+          box-shadow: 0 10px 24px color-mix(in srgb, var(--tint) 35%, transparent); }
+  .hero .eb { font-size: 13px; font-weight: 600; opacity: .85; letter-spacing: .04em; display: flex; gap: 6px; align-items: center; text-transform: uppercase; }
+  .hero .ht { font-size: 25px; font-weight: 700; margin: 8px 0 3px; line-height: 1.15; }
+  .hero .hs { font-size: 15px; opacity: .85; }
+  .hero .pbar { background: rgb(255 255 255 / .25); margin-top: 14px; height: 6px; border-radius: 3px; }
+  .hero .pbar i { background: #fff; }
+  .hero .pl { display: flex; justify-content: space-between; font-size: 13px; opacity: .85; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .hero .hb { display: flex; gap: 8px; margin-top: 16px; }
+  .hero .i-btn { background: rgb(255 255 255 / .2); color: #fff; flex: 1; padding: 10px; }
+  .hero .i-btn.w { background: #fff; color: var(--tint); }
+  .pbar { height: 4px; border-radius: 2px; background: var(--i-fill); overflow: hidden; margin-top: 8px; }
+  .pbar i { display: block; height: 100%; background: var(--tint); border-radius: 2px; }
+  .tile { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-size: 21px; flex: none; }
+  .calbar { width: 4px; align-self: stretch; border-radius: 2px; flex: none; margin: 2px 0; }
+  .attn { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 16px;
+          background: color-mix(in srgb, var(--i-orange) 16%, transparent); color: var(--i-orange); }
+  .icell.top { align-items: flex-start; }
+
+  /* iOS sheet, context menu, dim */
+  .dim { position: absolute; inset: 0; background: rgb(0 0 0 / .32); z-index: 70; animation: fade .2s; }
+  .dim.light { background: rgb(0 0 0 / .12); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  @keyframes fade { from { opacity: 0; } }
+  .sheet { position: absolute; left: 8px; right: 8px; bottom: 8px; background: var(--i-bg); border-radius: 44px; z-index: 80; padding: 10px 0 24px; animation: up .3s cubic-bezier(.2,.9,.3,1); max-height: 92%; overflow-y: auto; scrollbar-width: none; }
+  .sheet::-webkit-scrollbar { display: none; }
+  @keyframes up { from { transform: translateY(100%); } }
+  .sheet .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--i-sec); opacity: .5; margin: 0 auto 6px; }
+  .sheet .sh { display: flex; align-items: center; justify-content: space-between; padding: 4px 14px 4px; }
+  .sheet .sh h5 { margin: 0; font-size: 17px; font-weight: 600; text-align: center; flex: 1; }
+  .sheet .sh .round { width: 40px; height: 40px; border-radius: 20px; border: 0; background: var(--i-fill); display: grid; place-items: center; font-size: 17px; color: var(--i-label); }
+  .sheet .sh .round.ok { background: var(--tint); color: #fff; }
+  .sheet .sh .round:disabled { opacity: .35; }
+  .sheet .lead { padding: 6px 28px 2px; font-size: 15px; color: var(--i-sec); text-align: center; line-height: 1.35; }
+  .sheet .mcal { padding: 4px 6px; }
+  .sheet .mcal .d { font-size: 17px; }
+  .sheet .mcal .wd { font-size: 13px; }
+  .sheet .mcal .hd { font-size: 17px; padding: 0 6px; }
+  .seg { display: flex; background: var(--i-fill); border-radius: 99px; padding: 2px; }
+  .seg button { flex: 1; border: 0; background: none; border-radius: 99px; padding: 6px 4px; font-size: 13px; font-weight: 600; color: var(--i-label); }
+  .seg button.on { background: var(--i-cell); box-shadow: 0 2px 6px rgb(0 0 0 / .12); }
+  .ipill { display: inline-flex; align-items: center; gap: 2px; }
+  .ipill span { background: var(--i-fill); border-radius: 8px; padding: 6px 10px; font-variant-numeric: tabular-nums; }
+  .ipill button { border: 0; background: none; color: var(--tint); font-size: 20px; padding: 0 6px; }
+  .cmenu { position: absolute; z-index: 85; width: 250px; background: var(--i-menu); backdrop-filter: blur(30px) saturate(1.8); -webkit-backdrop-filter: blur(30px) saturate(1.8);
+           border-radius: 24px; box-shadow: 0 10px 40px rgb(0 0 0 / .25); overflow: hidden; animation: pop .18s; padding: 6px; }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } }
+  .cmenu button { display: flex; width: 100%; border: 0; background: none; padding: 10px 14px; font-size: 17px; color: var(--i-label); justify-content: space-between; align-items: center; text-align: left; border-radius: 16px; gap: 10px; }
+  .cmenu button:active { background: var(--i-fill); }
+  .cmenu button small { display: block; font-size: 13px; color: var(--i-sec); }
+  .cmenu button small.orange { color: var(--i-orange); }
+  .cmenu button.destr { color: var(--red); }
+  .cmenu hr { border: 0; height: 6px; background: rgb(0 0 0 / .06); margin: 4px -6px; }
+
+  /* iOS lock screen */
+  .lock { position: absolute; inset: 0; background: linear-gradient(170deg, #4E8C73 0%, #2D5A6B 45%, #1A2B45 100%); color: #fff; }
+  .lock .sbar { color: #fff; }
+  .lock .date { text-align: center; font-size: 21px; font-weight: 600; margin-top: 10px; opacity: .9; }
+  .lock .clock { text-align: center; font-size: 96px; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-family: "SF Pro Rounded", var(--mock-font); }
+  .lock .stack { position: absolute; left: 12px; right: 12px; bottom: 110px; display: flex; flex-direction: column; gap: 8px; }
+  .lnote { background: rgb(255 255 255 / .28); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
+           border-radius: 24px; padding: 12px 14px; display: flex; gap: 10px; color: #fff; cursor: pointer; animation: drop .35s; border: 0; text-align: left; width: 100%; font-size: 15px; }
+  @keyframes drop { from { transform: translateY(-30px); opacity: 0; } }
+  .lnote .app { width: 38px; height: 38px; flex: none; }
+  .lnote .top { display: flex; justify-content: space-between; font-size: 15px; }
+  .lnote .top span { opacity: .7; font-size: 13px; }
+  .lnote b { font-weight: 600; display: block; }
+  .lnote .body { font-size: 15px; line-height: 1.3; }
+  .lexp { position: absolute; inset: 0; z-index: 70; background: rgb(0 0 0 / .25); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); display: flex; flex-direction: column; justify-content: center; padding: 0 12px; gap: 10px; animation: fade .2s; }
+  .lexp .card { background: rgb(255 255 255 / .9); color: #000; border-radius: 26px; padding: 14px 16px; font-size: 15px; }
+  .lexp .acts { background: rgb(255 255 255 / .82); color: #000; border-radius: 22px; width: 250px; overflow: hidden; }
+  .lexp .acts button { display: flex; justify-content: space-between; width: 100%; border: 0; background: none; padding: 12px 16px; font-size: 17px; text-align: left; color: #000; }
+  .lexp .acts button + button { border-top: .5px solid rgb(0 0 0 / .12); }
+  .lock .bottom { position: absolute; bottom: 44px; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 46px; }
+  .lock .bottom i { width: 50px; height: 50px; border-radius: 50%; background: rgb(255 255 255 / .2); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); display: block; }
+  .toast { position: absolute; left: 50%; transform: translateX(-50%); top: 62px; background: var(--i-glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 6px 20px rgb(0 0 0 / .18); border-radius: 22px; padding: 10px 16px; font-size: 15px; font-weight: 600; z-index: 90; white-space: nowrap; animation: drop .3s; }
+  .m-toast { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--m-pop); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px); box-shadow: 0 0 0 .5px rgb(0 0 0 / .2), 0 6px 20px rgb(0 0 0 / .2); border-radius: 10px; padding: 7px 14px; font-size: 12px; z-index: 40; color: var(--m-label); animation: fade .2s; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-cairn" viewBox="0 0 24 24"><ellipse cx="12" cy="19" rx="8" ry="3.2"/><ellipse cx="12" cy="12.8" rx="5.6" ry="2.6"/><ellipse cx="12" cy="7.4" rx="3.6" ry="2.1"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 16.9v.2"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10 8.8v6.4l5-3.2z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.1M4.5 12h.1M4.5 17.5h.1"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.1-5"/><path d="M4.5 3.8v4.1h4.1"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-chevl" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r=".9"/><circle cx="12" cy="12" r=".9"/><circle cx="18" cy="12" r=".9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M21.5 12h-2M4.5 12h-2M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4M18.7 18.7l-1.4-1.4M6.7 6.7 5.3 5.3"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5c3-1 5.5-1 8 .8 2.5-1.8 5-1.8 8-.8v13c-3-1-5.5-1-8 .8-2.5-1.8-5-1.8-8-.8z"/><path d="M12 6.3v13"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M9 21h6M8 3l4 3 4-3"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 24 24"><path d="M2.5 9.5 12 5l9.5 4.5L12 14z"/><path d="M6.5 11.5V16c3 2.2 8 2.2 11 0v-4.5M21.5 9.5V14"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+</svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="appicon" viewBox="0 0 40 40"><rect width="40" height="40" rx="9" fill="#2E7D5B"/><g fill="#EAF4EE"><ellipse cx="20" cy="30" rx="11" ry="4.2"/><ellipse cx="20" cy="21.5" rx="7.6" ry="3.4"/><ellipse cx="20" cy="14.2" rx="5" ry="2.8"/></g></symbol>
+</svg>
+
+<div class="page">
+
+  <nav data-part="nav" aria-label="On this page">
+    <a href="#how">How to use the mockups</a>
+    <a href="#mac-menubar">Mac: menu bar</a>
+    <a href="#mac-item">Mac: item page</a>
+    <a href="#mac-settings">Mac: Settings</a>
+    <a href="#iphone">iPhone</a>
+    <a href="#gaps">Decisions</a>
+    <button class="btn" type="button" data-theme-toggle>Theme: auto</button>
+  </nav>
+
+  <main>
+    <div class="eyebrow">Mockups · Cairn v2 proactive features</div>
+    <h1>Today, sessions and nudges on Mac and iPhone</h1>
+    <div class="meta">10 min to click through · 2026-12-11</div>
+
+    <div class="answer" data-part="answer">
+      <div class="label">Answer</div>
+      <p>The design adds three things. A <b>Today</b> view appears in both the Mac menu bar and an iPhone tab. It lists behind items, reading sessions, missed sessions, start-soon items and progress with +1, and every screen on this page reads from the same library, so logging progress on one device updates the other. Sessions run at your usual time (21:00 to 22:30), and Push Deadline offers to add the sessions the new date needs. Your decisions are listed under <a href="#gaps">Decisions</a>.</p>
+    </div>
+
+    <h2 id="how">How to use the mockups</h2>
+    <p>Everything below is clickable, and all the screens share one demo state. It is Friday 11 December 2026 at 19:42. <i>The Brothers Karamazov</i> is due on 30 Dec for book club. At 30 pages a day from page 312 of 796, you would finish on 28 Dec, which eats into the 3 days of slack, so the book is <b>behind</b>. You missed last night's session. Tonight's session runs from 21:00 to 22:30, and Saturday evening is taken by a dinner in your calendar.</p>
+    <div class="controls">
+      <button class="btn primary" type="button" id="sendNotif">Send the "behind" notification</button>
+      <button class="btn" type="button" id="resetDemo">Reset demo</button>
+      <span id="demoState" style="color:var(--muted)"></span>
+    </div>
+    <p>Try this: open the menu bar icon and press <b>+30</b> once. The book is back within its slack, so the orange dot and the item's Behind status go away. Press <b>Reset demo</b> and try <b>Catch Up ▾</b> instead.</p>
+
+    <h2 id="mac-menubar">Mac: menu bar Today view</h2>
+    <p>Cairn runs at login as a menu bar extra, using SwiftUI's <code>MenuBarExtra</code> with the window style. When something is behind, the icon gets an orange dot. The panel has the next session, then one row per in-progress item. Rows use the same type sizes and orange status text as <code>QueueView</code> and <code>NowView</code>.</p>
+    <div class="scroll wide">
+      <div class="mk desk" id="desk">
+        <div class="menubar">
+          <span style="font-size:15px"></span><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
+          <div class="right">
+            <button class="mbitem" type="button" id="mbIcon" aria-label="Cairn"><svg class="ic menubar-glyph"><use href="#i-cairn"/></svg><span class="dot" id="mbDot"></span></button>
+            <span>Fri 11 Dec&nbsp;&nbsp;19:42</span>
+          </div>
+        </div>
+        <div class="mbx" id="mbx"></div>
+        <div class="m-banner" id="macBanner" hidden></div>
+        <div style="position:absolute;left:40px;bottom:40px;color:rgb(255 255 255 / .8);font-size:12px;max-width:340px;line-height:1.4">Click the Cairn icon in the menu bar ↗ to open the Today panel. If "Also notify on this Mac" is on in Settings, the banner appears here too.</div>
+      </div>
+    </div>
+    <figcaption style="margin-bottom:8px">Catch Up's first entry names the slot it will use (the next free evening), so rescheduling a missed session is still two clicks at most. Click a title to log an exact position.</figcaption>
+    <div class="verdict"><span>Simplified Mac menu bar:</span><label class="pick"><input type="radio" name="vmb" data-group="Simplified Mac menu bar" data-pick="looks right"> Looks right</label><label class="pick"><input type="radio" name="vmb" data-group="Simplified Mac menu bar" data-pick="needs changes (see note)"> Needs changes</label></div>
+    <h3>Simplifications applied</h3>
+    <ul>
+      <li>One row per in-progress item. An orange status line appears only when the item is behind or has a missed session, with one action: <b>Catch Up ▾</b> (move the missed session, add a session, push the deadline) or <b>Move to Tue 21:00</b> when only a session was missed.</li>
+      <li>A single <b>Next</b> line at the top. Calendar shows the rest.</li>
+      <li>No "Time to start" section.</li>
+      <li>Only +30 / +1 on the row. Click a title to type an exact position in a popover.</li>
+      <li>A gear button in the header (Open Cairn, Settings…, Quit Cairn) replaces the footer.</li>
+    </ul>
+
+    <h2 id="mac-item">Mac: item page with sessions</h2>
+    <p>The item page keeps its existing Deadline section (<code>ItemDetailView.swift:282</code>) and gains two additions. A behind line in orange gives the cause and the two fixes. A new <b>Sessions</b> section lists the item's upcoming calendar events. "Add Session" opens a popover with a graphical date picker, a time stepper and a length menu. The calendar is the one chosen in Settings, so you never pick it here.</p>
+    <div class="scroll wide">
+      <div class="mk" style="width:860px;height:600px;position:relative;background:var(--desk);border-radius:10px;padding:20px 30px">
+        <div class="mwin" id="macItemWin" style="inset:20px 30px"></div>
+      </div>
+    </div>
+    <div class="verdict" data-verdict="Mac item page with sessions"></div>
+
+    <h2 id="mac-settings">Mac: Settings</h2>
+    <p>The existing Settings form gains three sections, marked with a green edge. "Also notify on this Mac" is off by default, because the iPhone sends the notifications. Turn it on and press "Send the behind notification" above to see the Mac banner.</p>
+    <div class="scroll wide">
+      <div class="mk" style="background:var(--desk);border-radius:10px;padding:24px 0;min-width:640px">
+        <div class="mwin static msettings" id="macSettings"></div>
+      </div>
+    </div>
+    <div class="verdict" data-verdict="Mac Settings"></div>
+
+    <h2 id="iphone">iPhone: lock screen and app</h2>
+    <p>The iPhone app has three tabs: <b>Today</b>, which matches the menu bar; <b>Now</b>, which matches the Mac's Now list; and <b>Settings</b>. It uses iOS 26 conventions: inset grouped lists, large titles, a floating glass tab bar, sheets with a grabber and round ✕ and ✓ buttons, and context menus on "…". To send the notification, use the button at the top of the page. To see its actions, click the notification on the lock screen, which stands in for a long-press.</p>
+    <div class="phones wide mk" id="phones">
+      <div class="phone-wrap"><div class="phone"><div class="screen" id="lockScreen"></div></div><div class="cap">Lock screen</div></div>
+      <div class="phone-wrap"><div class="phone"><div class="screen" id="appScreen"></div></div><div class="cap">Cairn app</div></div>
+    </div>
+    <div class="verdict" data-verdict="iPhone lock screen notification"></div>
+    <div class="verdict" data-verdict="iPhone app (Today, Now, item, sheets)"></div>
+
+    <h2 id="gaps">Decisions from your reply</h2>
+    <ul>
+      <li><b>Sessions needed:</b> Settings has a "per session" amount for each type. The defaults in the mockups (45 pages, 2 episodes, 1 lesson) are my assumption. Push Deadline now says how many sessions the new date needs and offers <b>Push and Add 9 Sessions</b>.</li>
+      <li><b>Calendar access:</b> Cairn asks for full calendar access on each device, and the Settings footers say that the data stays on the device.</li>
+      <li><b>Session time:</b> the usual time is learned from past sessions. In the demo your sessions run 21:00 to 22:30, so new sessions default to 21:00 for 1½ hours, and "next free evening" finds the next day with 21:00 to 22:30 free.</li>
+      <li><b>iPhone Settings:</b> the library location row is gone.</li>
+    </ul>
+
+    <div class="reply" data-reply data-reply-intro="Reply to the page 2026-12-11-proactive-mockups.html:">
+      <div class="label">Your reply</div>
+      <pre data-reply-text>Pick above; your reply builds here.</pre>
+      <textarea data-reply-note placeholder="Anything to add (optional)" aria-label="Note"></textarea>
+      <button class="btn primary" type="button" data-reply-copy disabled>Copy reply</button>
+    </div>
+
+    <div class="next" data-part="next">
+      <div class="label">Next action</div>
+      <p>Open the menu bar icon in the first mockup and press <b>+30</b>. If what happens is what you'd expect, give each screen a verdict and copy the reply back to Claude.</p>
+    </div>
+
+    <footer class="prov" data-part="provenance">
+      <details>
+        <summary>Provenance: prompt, sources, not checked</summary>
+        <dl>
+          <dt>Prompt</dt><dd data-prov="prompt">"Before we finalise, I also want you to create detailed mockups including interactions on both devices. Put them in a HTML file and ensure that the look-and-feel matches the existing app and how it would look like in a Mac/iPhone app, not a web app. Use Apple's HIG guidelines."</dd>
+          <dt>Written</dt><dd>2026-12-11 · Claude Code, Opus 5.5</dd>
+          <dt>Sources</dt><dd data-prov="sources"><ul>
+            <li>Design decisions from this session's grilling: deadline items only, slack-based behind, once then on worsening, iPhone sends with Mac as an opt-in, sessions in one default calendar via EventKit, one-tap reschedule for missed sessions, deadline push that leaves sessions in place, a position field with +1, the menu bar at login.</li>
+            <li>Look and copy: <code>Apps/Cairn/RootView.swift</code> (sidebar Queue, Now, Look-back; search and toolbar), <code>NowView.swift</code> (row layout, capsules, Pause/Progress/Finish/Drop), <code>QueueView.swift:240-255</code> (orange lift reason, "by 15 Jan"), <code>ItemDetailView.swift:56-365</code> (header, Deadline section, start-by line), <code>SettingsView.swift:79-130</code> (Pace and Deadline Reminders form).</li>
+            <li>Accent colour <code>#2E7D5B</code>: <code>Apps/Cairn/Assets.xcassets/AccentColor.colorset</code>.</li>
+            <li>Start-by and slack rules: <code>spec.md</code> §7, "Deadlines".</li>
+          </ul></dd>
+          <dt>Not checked</dt><dd data-prov="not-checked"><ul>
+            <li>That the HTML matches SwiftUI's real rendering on macOS 26 and iOS 26. The glass materials, radii and spacing are approximations, and the menu bar glyph and app icon are placeholders, not the real AppIcon.</li>
+            <li>The iPhone time control is drawn as a pill with − and +, not the real wheel or compact DatePicker.</li>
+            <li>The EventKit write-only and full-access split is stated from memory of the iOS 17 API (<code>requestWriteOnlyAccessToEvents</code>, <code>requestFullAccessToEvents</code>) and wasn't re-read in Apple's docs for this page.</li>
+            <li>Nothing here was tested against the real library format. The demo state is invented.</li>
+          </ul></dd>
+        </dl>
+      </details>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  var doc = document, root = doc.documentElement;
+  function all(sel, el) { return Array.prototype.slice.call((el || doc).querySelectorAll(sel)); }
+
+  all('[data-theme-toggle]').forEach(function (btn) {
+    var modes = ['auto', 'light', 'dark'], i = 0;
+    btn.addEventListener('click', function () {
+      i = (i + 1) % 3;
+      if (modes[i] === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', modes[i]);
+      btn.textContent = 'Theme: ' + modes[i];
+    });
+  });
+
+  // verdict pickers: one per screen
+  all('[data-verdict]').forEach(function (v, n) {
+    var name = v.getAttribute('data-verdict');
+    v.innerHTML = '<span>' + name + ':</span>' +
+      '<label class="pick"><input type="radio" name="v' + n + '" data-group="' + name + '" data-pick="looks right"> Looks right</label>' +
+      '<label class="pick"><input type="radio" name="v' + n + '" data-group="' + name + '" data-pick="needs changes (see note)"> Needs changes</label>';
+  });
+
+  all('[data-reply]').forEach(function (box) {
+    var out = box.querySelector('[data-reply-text]'), copy = box.querySelector('[data-reply-copy]');
+    var note = box.querySelector('[data-reply-note]'), empty = out.textContent, text = '';
+    function build() {
+      var groups = {}, order = [];
+      all('[data-pick]').forEach(function (p) {
+        if (!p.checked) return;
+        var g = p.getAttribute('data-group') || 'Picked';
+        if (!groups[g]) { groups[g] = []; order.push(g); }
+        groups[g].push(p.getAttribute('data-pick'));
+      });
+      var lines = order.map(function (g) { return '- ' + g + ': ' + groups[g].join('; '); });
+      if (note && note.value.trim()) lines.push('- Note: ' + note.value.trim());
+      text = lines.length ? [box.getAttribute('data-reply-intro') || 'My picks:'].concat(lines).join('\n') : '';
+      out.textContent = text || empty;
+      copy.disabled = !text;
+    }
+    doc.addEventListener('change', function (e) { if (e.target.hasAttribute && e.target.hasAttribute('data-pick')) build(); });
+    if (note) note.addEventListener('input', build);
+    copy.addEventListener('click', function () {
+      function done() { copy.textContent = 'Copied'; setTimeout(function () { copy.textContent = 'Copy reply'; }, 1500); }
+      function viaTextarea() {
+        var ta = doc.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        doc.body.appendChild(ta); ta.select();
+        try { doc.execCommand('copy'); } catch (e) {}
+        doc.body.removeChild(ta); done();
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, viaTextarea);
+      else viaTextarea();
+    });
+    build();
+  });
+})();
+
+/* ════════════════ Demo model shared by every mockup ════════════════ */
+(function () {
+  var doc = document;
+  function $(id) { return doc.getElementById(id); }
+  function ic(name) { return '<svg class="ic"><use href="#i-' + name + '"/></svg>'; }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function D(y, m, d, h, mi) { return new Date(y, m, d, h || 0, mi || 0); }
+  var NOW = D(2026, 11, 11, 19, 42), TODAY = D(2026, 11, 11);
+  var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var MONL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes()); }
+  function day0(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  function sameDay(a, b) { return day0(a).getTime() === day0(b).getTime(); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function fT(d) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function fD(d) { return d.getDate() + ' ' + MON[d.getMonth()]; }
+  function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function fDay(d) {
+    if (sameDay(d, TODAY)) return 'Today';
+    if (sameDay(d, addDays(TODAY, 1))) return 'Tomorrow';
+    if (sameDay(d, addDays(TODAY, -1))) return 'Yesterday';
+    return DOW[d.getDay()] + ' ' + fD(d);
+  }
+  function fLen(m) { return m === 30 ? '30 min' : m === 60 ? '1 hour' : m === 90 ? '1½ hours' : (m / 60) + ' hours'; }
+
+  var S;
+  function fresh() {
+    return {
+      items: {
+        kar: { title: 'The Brothers Karamazov', type: 'Book', fmt: 'Paperback', creator: 'Fyodor Dostoevsky', year: 1880, verb: 'Read', pos: 312, total: 796, pace: 30, status: 'in', deadline: D(2026, 11, 30), note: 'book club', lastLog: D(2026, 11, 9, 21, 10), started: D(2026, 10, 20) },
+        sev: { title: 'Severance', type: 'Series', creator: 'Dan Erickson', year: 2022, verb: 'Watch', season: 2, pos: 6, total: 10, pace: 1, status: 'in', lastLog: D(2026, 11, 10, 22, 0), started: D(2026, 11, 1) },
+        fai: { title: 'Practical Deep Learning', type: 'Course', creator: 'fast.ai', year: 2024, verb: 'Study', pos: 4, total: 9, pace: 0.5, status: 'in', deadline: D(2027, 0, 31), note: '', lastLog: D(2026, 11, 8), started: D(2026, 10, 2) },
+        mid: { title: 'Middlemarch', type: 'Book', creator: 'George Eliot', year: 1871, verb: 'Read', pos: 0, total: 880, pace: 30, status: 'queued', deadline: D(2027, 0, 17), note: 'book club', lastLog: null },
+        sol: { title: 'Solaris', type: 'Book', fmt: 'Ebook', creator: 'Stanisław Lem', year: 1961, verb: 'Read', pos: 88, total: 204, pace: 30, status: 'paused', lastLog: D(2026, 10, 2) }
+      },
+      sessions: [
+        { id: 1, k: 'kar', start: D(2026, 11, 10, 21, 0), mins: 90 },
+        { id: 2, k: 'kar', start: D(2026, 11, 11, 21, 0), mins: 90 },
+        { id: 3, k: 'kar', start: D(2026, 11, 13, 21, 0), mins: 90 },
+        { id: 4, k: 'sev', start: D(2026, 11, 14, 21, 0), mins: 90 }
+      ],
+      busy: [{ title: 'Dinner', start: D(2026, 11, 12, 18, 30), end: D(2026, 11, 12, 22, 30) }],
+      nextId: 5,
+      notified: {},          // key -> level already notified
+      lockNotes: [],         // iPhone lock screen notifications
+      macNotify: false, behindAlerts: true, reminders: true, calendar: 'Personal', length: 90, usual: 21 * 60, per: { Book: 45, Series: 2, Course: 1 }, atLogin: true,
+      iTab: 'today', iStack: [], pushedMsg: {}
+    };
+  }
+  var CALS = { Personal: '#34C759', Books: '#2E7D5B', Work: '#007AFF' };
+
+  /* domain rules */
+  function remaining(it) { return Math.max(0, it.total - it.pos); }
+  function behind(k) {
+    var it = S.items[k];
+    if (!it.deadline || it.status !== 'in') return null;
+    var days = Math.ceil(remaining(it) / it.pace), finish = addDays(TODAY, days), limit = addDays(it.deadline, -3);
+    var level = finish > it.deadline ? 2 : finish > limit ? 1 : 0;
+    return { level: level, finish: finish, pushTo: addDays(finish, 3), days: days };
+  }
+  function behindKeys() { return Object.keys(S.items).filter(function (k) { var b = behind(k); return b && b.level > 0; }); }
+  function startBy(it) { return addDays(it.deadline, -(Math.ceil(remaining(it) / it.pace) + 3)); }
+  function startSoon() {
+    return Object.keys(S.items).filter(function (k) {
+      var it = S.items[k];
+      return it.status === 'queued' && it.deadline && addDays(startBy(it), -7) <= TODAY;
+    });
+  }
+  function sessEnd(s) { return new Date(s.start.getTime() + s.mins * 60000); }
+  function isMissed(s) { var it = S.items[s.k]; return sessEnd(s) < NOW && (!it.lastLog || it.lastLog < s.start); }
+  function missedSessions() { return S.sessions.filter(isMissed); }
+  function upcoming(k) { return S.sessions.filter(function (s) { return sessEnd(s) >= NOW && (!k || s.k === k); }).sort(function (a, b) { return a.start - b.start; }); }
+  function clashWith(start, mins, ignoreId) {
+    var end = new Date(start.getTime() + mins * 60000), hit = null;
+    S.busy.forEach(function (b) { if (start < b.end && end > b.start) hit = b.title; });
+    S.sessions.forEach(function (s) { if (s.id !== ignoreId && start < sessEnd(s) && end > s.start) hit = hit || (S.items[s.k].verb + ': ' + S.items[s.k].title); });
+    return hit;
+  }
+  function nextFreeEvening(mins, ignoreId) {
+    // the usual start time is learned from past sessions (here: 21:00)
+    for (var d = 1; d < 60; d++) {
+      var st = addDays(D(2026, 11, 11, Math.floor(S.usual / 60), S.usual % 60), d);
+      if (!clashWith(st, mins, ignoreId)) return st;
+    }
+    return addDays(D(2026, 11, 11, 21, 0), 1);
+  }
+  function plan(k, until) {
+    var it = S.items[k], per = S.per[it.type], need = Math.ceil(remaining(it) / per), booked = sessionsBefore(k, until);
+    return { per: per, need: need, booked: booked, more: Math.max(0, need - booked), unit: it.type === 'Book' ? 'pages' : it.type === 'Series' ? 'episodes' : 'lesson' };
+  }
+  function addSessions(k, n) { for (var i = 0; i < n; i++) addSession(k, nextFreeEvening(S.length), S.length); }
+  function inTime(s) {
+    if (!sameDay(s.start, TODAY)) return fDay(s.start);
+    if (s.start <= NOW) return 'now';
+    var m = Math.round((s.start - NOW) / 60000);
+    return 'in ' + (m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60 ? (m % 60) + ' min' : '') : m + ' min');
+  }
+  function progressText(it) {
+    if (it.type === 'Series') return 'S' + it.season + ' E' + it.pos + ' of ' + it.total;
+    if (it.type === 'Course') return 'Lesson ' + it.pos + ' of ' + it.total;
+    return 'p. ' + it.pos + ' of ' + it.total;
+  }
+  function plusLabel(it) { return it.type === 'Book' ? '+' + it.pace : it.type === 'Series' ? '+1 ep' : '+1'; }
+  function unitHint(it) { return it.type === 'Book' ? 'page' : it.type === 'Series' ? 'episode' : 'lesson'; }
+  function behindText(k, short) {
+    var b = behind(k), it = S.items[k];
+    if (!b || !b.level) return '';
+    var why = it.note ? ' (' + it.note + ')' : '';
+    if (b.level === 2) return short ? 'Would finish ' + fD(b.finish) + ', after the ' + fD(it.deadline) + ' deadline' : 'At ' + it.pace + ' pages a day you’d finish ' + fD(b.finish) + ', after your ' + fD(it.deadline) + ' deadline' + why + '.';
+    return short ? 'Would finish ' + fD(b.finish) + ', inside your 3 days’ slack' : 'At ' + it.pace + ' pages a day you’d finish ' + fD(b.finish) + ', inside the 3 days’ slack before ' + fD(it.deadline) + why + '.';
+  }
+
+  /* actions */
+  function logged(k) { S.items[k].lastLog = NOW; S.notified[k] = 0; }
+  function plus(k) { var it = S.items[k]; it.pos = Math.min(it.total, it.pos + (it.type === 'Book' ? it.pace : 1)); logged(k); }
+  function setPos(k, v) { var it = S.items[k]; v = parseInt(v, 10); if (isNaN(v)) return; it.pos = Math.max(0, Math.min(it.total, v)); logged(k); }
+  function pushDeadline(k) { var b = behind(k); S.items[k].deadline = b.pushTo; S.pushedMsg[k] = true; }
+  function addSession(k, start, mins) { S.sessions.push({ id: S.nextId++, k: k, start: start, mins: mins }); }
+  function reschedule(id, start) { S.sessions.forEach(function (s) { if (s.id === id) s.start = start; }); }
+  function deleteSession(id) { S.sessions = S.sessions.filter(function (s) { return s.id !== id; }); }
+  function startItem(k) { var it = S.items[k]; it.status = 'in'; it.started = TODAY; it.fmt = 'Paperback'; }
+  function sessById(id) { return S.sessions.filter(function (s) { return s.id === id; })[0]; }
+  function tomorrowSameTime(s) { var t = addDays(TODAY, 1); return D(t.getFullYear(), t.getMonth(), t.getDate(), s.start.getHours(), s.start.getMinutes()); }
+  function sessionsBefore(k, d) { return upcoming(k).filter(function (s) { return s.start <= addDays(d, 1); }).length; }
+
+  function sendNotification() {
+    var keys = behindKeys(), msg = 'Nothing is behind right now, so no notification is sent.';
+    keys.forEach(function (k) {
+      var b = behind(k);
+      if ((S.notified[k] || 0) >= b.level) { msg = 'Already notified at this level. It sends again only if it slips further, or after you log progress and it falls behind again.'; return; }
+      S.notified[k] = b.level;
+      var n = { k: k, level: b.level, title: (b.level === 2 ? 'Will miss: ' : 'Behind on ') + S.items[k].title, body: behindText(k), time: 'now' };
+      S.lockNotes.unshift(n);
+      if (S.macNotify) showMacBanner(n);
+      msg = S.macNotify ? 'Sent to iPhone and this Mac.' : 'Sent to iPhone. The Mac stays quiet ("Also notify on this Mac" is off).';
+    });
+    render(); flashState(msg);
+  }
+  function flashState(t) { $('demoState').textContent = t; }
+
+  /* ════════════ shared pickers ════════════ */
+  function calHTML(st) {
+    var y = st.vy, m = st.vm, first = new Date(y, m, 1).getDay(), offset = (first + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+    var h = '<div class="mcal"><div class="hd"><span>' + MONL[m] + ' ' + y + '</span><span><button type="button" data-cal="-1">‹</button><button type="button" data-cal="1">›</button></span></div><div class="grid">';
+    ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach(function (w) { h += '<div class="wd">' + w + '</div>'; });
+    for (var i = 0; i < offset; i++) h += '<div></div>';
+    for (var d = 1; d <= days; d++) {
+      var dt = new Date(y, m, d), cls = 'd';
+      if (sameDay(dt, TODAY)) cls += ' today';
+      if (sameDay(dt, st.date)) cls += ' sel';
+      if (dt < TODAY) cls += ' past';
+      h += '<button type="button" class="' + cls + '" data-day="' + d + '">' + d + '</button>';
+    }
+    return h + '</div></div>';
+  }
+  function bindCal(el, st, rerender) {
+    el.querySelectorAll('[data-cal]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); st.vm += +b.getAttribute('data-cal'); if (st.vm < 0) { st.vm = 11; st.vy--; } if (st.vm > 11) { st.vm = 0; st.vy++; } rerender(); }; });
+    el.querySelectorAll('[data-day]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); st.date = new Date(st.vy, st.vm, +b.getAttribute('data-day')); rerender(); }; });
+  }
+  function pickerStart(st) { return D(st.date.getFullYear(), st.date.getMonth(), st.date.getDate(), Math.floor(st.min / 60), st.min % 60); }
+  function newPicker(base, mins) { return { date: day0(base), vy: base.getFullYear(), vm: base.getMonth(), min: base.getHours() * 60 + base.getMinutes(), mins: mins || S.length }; }
+
+  /* ════════════ macOS ════════════ */
+  var desk = $('desk'), mbx = $('mbx'), mbOpen = false;
+  var macLayer = null;
+  function closeMacLayers() { if (macLayer) { macLayer.remove(); macLayer = null; } }
+  function placeIn(container, anchor, el, dx) {
+    var cr = container.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+    container.appendChild(el);
+    var left = ar.left - cr.left + (dx || 0), top = ar.bottom - cr.top + 8;
+    left = Math.max(8, Math.min(left, cr.width - el.offsetWidth - 8));
+    el.style.left = left + 'px'; el.style.top = top + 'px';
+    el.style.setProperty('--arrow', Math.max(14, Math.min(el.offsetWidth - 28, ar.left - cr.left - left + ar.width / 2 - 7)) + 'px');
+  }
+  function macMenu(anchor, entries) {
+    closeMacLayers();
+    var m = doc.createElement('div'); m.className = 'm-menu';
+    entries.forEach(function (e) {
+      if (e === '-') { m.appendChild(doc.createElement('hr')); return; }
+      if (e.hdr) { var h = doc.createElement('div'); h.className = 'hdr'; h.textContent = e.hdr; m.appendChild(h); return; }
+      var b = doc.createElement('button'); b.type = 'button'; if (e.destr) b.className = 'destr';
+      b.innerHTML = '<span>' + e.label + (e.sub ? '<br><small class="' + (e.subCls || 'sec') + '">' + e.sub + '</small>' : '') + '</span>' + (e.kb ? '<span class="sec">' + e.kb + '</span>' : '');
+      b.onclick = function (ev) { ev.stopPropagation(); closeMacLayers(); e.fn(); };
+      m.appendChild(b);
+    });
+    placeIn(anchor.closest('.mk'), anchor, m, -4);
+    macLayer = m;
+  }
+  function macPopover(anchor, build) {
+    closeMacLayers();
+    var p = doc.createElement('div'); p.className = 'm-popover';
+    p.addEventListener('click', function (e) { e.stopPropagation(); });
+    build(p);
+    placeIn(anchor.closest('.mk'), anchor, p, -20);
+    macLayer = p;
+  }
+  doc.addEventListener('click', function () { closeMacLayers(); });
+
+  function macToast(container, text) {
+    var t = doc.createElement('div'); t.className = 'm-toast'; t.textContent = text;
+    container.appendChild(t); setTimeout(function () { t.remove(); }, 2200);
+  }
+
+  function macAddSessionPopover(anchor, k, existingId) {
+    var s = existingId ? sessById(existingId) : null;
+    var base = s ? s.start : nextFreeEvening(S.length);
+    var st = newPicker(base, s ? s.mins : S.length);
+    macPopover(anchor, function (p) {
+      function draw() {
+        var start = pickerStart(st), clash = clashWith(start, st.mins, existingId);
+        p.innerHTML = '<h5>' + (s ? 'Reschedule Session' : 'Add Session') + '</h5>' +
+          '<p>' + esc(S.items[k].verb + ': ' + S.items[k].title) + '</p>' + calHTML(st) +
+          '<div class="row"><span>Time</span><span class="stepper"><span class="val">' + fT(start) + '</span><span class="arrows"><button type="button" data-t="15">▲</button><button type="button" data-t="-15">▼</button></span></span></div>' +
+          '<div class="row"><span>Length</span><button type="button" class="m-popup" data-len>' + fLen(st.mins) + '<span class="ud">▴<br>▾</span></button></div>' +
+          '<div class="row"><span>Calendar</span><span style="display:flex;align-items:center;gap:6px"><span class="caldot" style="background:' + CALS[S.calendar] + '"></span>' + S.calendar + '</span></div>' +
+          (clash ? '<div class="clash">' + ic('warn') + ' Clashes with ' + esc(clash) + '</div>' : '') +
+          '<div class="acts"><button type="button" class="m-btn" data-x>Cancel</button><button type="button" class="m-btn pri" data-ok>' + (s ? 'Move Session' : 'Add Session') + '</button></div>';
+        bindCal(p, st, draw);
+        p.querySelectorAll('[data-t]').forEach(function (b) { b.onclick = function () { st.min = Math.max(0, Math.min(23 * 60 + 45, st.min + +b.getAttribute('data-t'))); draw(); }; });
+        p.querySelector('[data-len]').onclick = function () { var L = [30, 60, 90, 120]; st.mins = L[(L.indexOf(st.mins) + 1) % L.length]; draw(); };
+        p.querySelector('[data-x]').onclick = closeMacLayers;
+        p.querySelector('[data-ok]').onclick = function () {
+          var startD = pickerStart(st);
+          if (s) { reschedule(s.id, startD); s.mins = st.mins; } else addSession(k, startD, st.mins);
+          closeMacLayers(); render();
+          macToast(anchor.closest('.mk'), (s ? 'Moved to ' : 'Added ') + fDay(startD) + ', ' + fT(startD) + ' in ' + S.calendar);
+        };
+      }
+      draw();
+    });
+  }
+  function macPushPopover(anchor, k) {
+    var b = behind(k), it = S.items[k];
+    macPopover(anchor, function (p) {
+      var pl = plan(k, b.pushTo);
+      p.innerHTML = '<h5>Push deadline to ' + fD(b.pushTo) + '?</h5>' +
+        '<p>At ' + it.pace + ' pages a day you’d finish ' + fD(b.finish) + '. ' + fD(b.pushTo) + ' keeps your 3 days’ slack.</p>' +
+        '<p>At ' + pl.per + ' ' + pl.unit + ' a session that’s ' + pl.need + ' sessions. ' + pl.booked + ' are booked; booked sessions stay where they are.</p>' +
+        '<div class="acts"><button type="button" class="m-btn" data-x>Cancel</button><button type="button" class="m-btn" data-ok>Push Only</button>' + (pl.more ? '<button type="button" class="m-btn pri" data-okadd>Push &amp; Add ' + pl.more + '</button>' : '') + '</div>';
+      p.querySelector('[data-x]').onclick = closeMacLayers;
+      p.querySelector('[data-ok]').onclick = function () { pushDeadline(k); closeMacLayers(); render(); macToast(anchor.closest('.mk'), 'Deadline moved to ' + fD(S.items[k].deadline)); };
+      var pa = p.querySelector('[data-okadd]');
+      if (pa) pa.onclick = function () { pushDeadline(k); addSessions(k, pl.more); S.pushedMsg[k] = false; closeMacLayers(); render(); macToast(anchor.closest('.mk'), 'Deadline ' + fD(S.items[k].deadline) + ' · ' + pl.more + ' sessions added at 21:00'); };
+    });
+  }
+  function macSessionMenu(anchor, s) {
+    var tm = tomorrowSameTime(s), nf = nextFreeEvening(s.mins, s.id), c1 = clashWith(tm, s.mins, s.id);
+    macMenu(anchor, [
+      { hdr: 'Reschedule' },
+      { label: 'Tomorrow, ' + fT(tm), sub: c1 ? 'Clashes with ' + c1 : null, subCls: 'orange', fn: function () { reschedule(s.id, tm); render(); } },
+      { label: 'Next free evening', sub: fDay(nf) + ', ' + fT(nf), fn: function () { reschedule(s.id, nf); render(); } },
+      { label: 'Choose…', fn: function () { macAddSessionPopover(anchor, s.k, s.id); } },
+      '-',
+      { label: 'Open in Calendar', fn: function () { macToast(anchor.closest('.mk'), 'Opens the event in Calendar'); } },
+      { label: 'Open ' + S.items[s.k].title, fn: function () { gotoMacItem(s.k); } },
+      '-',
+      { label: 'Delete Session', destr: true, fn: function () { deleteSession(s.id); render(); } }
+    ]);
+  }
+  function gotoMacItem(k) { macItemKey = k; render(); $('mac-item').scrollIntoView({ behavior: 'smooth' }); }
+
+  function macProgressControls(k) {
+    var it = S.items[k];
+    return '<span style="display:inline-flex;gap:4px;align-items:center">' +
+      (it.type === 'Series' ? '<span class="sec" style="font-size:11px">S' + it.season + ' E</span>' : it.type === 'Book' ? '<span class="sec" style="font-size:11px">p.</span>' : '<span class="sec" style="font-size:11px">Lesson</span>') +
+      '<input class="m-field" data-pos="' + k + '" value="' + it.pos + '" aria-label="Current ' + unitHint(it) + '">' +
+      '<button type="button" class="m-btn sm" data-act="plus" data-k="' + k + '">' + plusLabel(it) + '</button></span>';
+  }
+
+  function renderMbx() {
+    var next = upcoming()[0], ms = missedSessions();
+    var inprog = Object.keys(S.items).filter(function (k) { return S.items[k].status === 'in'; });
+    var h = '<div class="mbx-head"><h4>Today</h4><span class="sec">Friday 11 December</span><button type="button" class="m-btn ghost" data-act="gear" aria-label="Cairn menu" style="margin-left:auto;font-size:15px">' + ic('gear') + '</button></div>';
+    if (next) {
+      var ni = S.items[next.k];
+      h += '<div class="mrow"><div class="mtime">' + fT(next.start) + '<small>' + (sameDay(next.start, TODAY) ? 'Today' : DOW[next.start.getDay()]) + '</small></div><div class="grow"><div class="t">' + esc(ni.verb + ': ' + ni.title) + '</div><div class="s">Next · ' + inTime(next) + ' · until ' + fT(sessEnd(next)) + '</div></div>' +
+        '<button type="button" class="m-btn ghost" data-act="smenu" data-s="' + next.id + '" aria-label="Session options">' + ic('more') + '</button></div>';
+    }
+    h += '<div class="mdiv"></div>';
+    inprog.forEach(function (k) {
+      var it = S.items[k], b = behind(k), m = ms.filter(function (s) { return s.k === k; })[0], status = '', action = '';
+      if (b && b.level) {
+        status = (b.level === 2 ? 'Will miss' : 'Behind') + ': would finish ' + fD(b.finish) + ', due ' + fD(it.deadline) + (m ? ' · missed ' + DOW[m.start.getDay()] + ' ' + fT(m.start) : '');
+        action = '<button type="button" class="m-btn sm" data-act="catch" data-k="' + k + '">Catch Up ▾</button>';
+      } else if (m) {
+        var nf = nextFreeEvening(m.mins, m.id);
+        status = 'Missed ' + DOW[m.start.getDay()] + ' ' + fT(m.start) + ' session';
+        action = '<button type="button" class="m-btn sm" data-act="quick" data-s="' + m.id + '">Move to ' + DOW[nf.getDay()] + ' ' + fT(nf) + '</button>';
+      }
+      var t = TILE[it.type];
+      h += '<div class="mrow" style="align-items:flex-start"><div class="mtile" style="background:' + t[1] + '">' + ic(t[0]) + '</div><div class="grow"><div class="t link" data-act="pos" data-k="' + k + '">' + esc(it.title) + '</div><div class="s">' + progressText(it) + '</div>' +
+        (status ? '<div class="s orange" style="margin-top:3px">' + status + '</div><div class="btns">' + action + '</div>' : '') + '</div>' +
+        '<button type="button" class="m-btn sm" data-act="plus" data-k="' + k + '" style="margin-top:3px">' + plusLabel(it) + '</button></div>';
+    });
+    mbx.innerHTML = h;
+    mbx.hidden = !mbOpen;
+    $('mbIcon').classList.toggle('on', mbOpen);
+    $('mbDot').style.display = (behindKeys().length || ms.length) ? 'block' : 'none';
+  }
+  function macCatchUp(anchor, k) {
+    var m = missedSessions().filter(function (s) { return s.k === k; })[0], b = behind(k), e = [];
+    if (m) { var nf = nextFreeEvening(m.mins, m.id); e.push({ label: 'Move missed session to ' + DOW[nf.getDay()] + ' ' + fT(nf), fn: function () { reschedule(m.id, nf); render(); } }); }
+    e.push({ label: 'Add Session…', sub: 'Next free: ' + fDay(nextFreeEvening(S.length)) + ', ' + fT(nextFreeEvening(S.length)), fn: function () { macAddSessionPopover(anchor, k); } });
+    if (b && b.level) e.push({ label: 'Push Deadline…', sub: 'To ' + fD(b.pushTo), fn: function () { macPushPopover(anchor, k); } });
+    e.push('-', { label: 'Open in Cairn', fn: function () { gotoMacItem(k); } });
+    macMenu(anchor, e);
+  }
+  function macPosPopover(anchor, k) {
+    var it = S.items[k];
+    macPopover(anchor, function (p) {
+      p.innerHTML = '<h5>' + esc(it.title) + '</h5>' +
+        '<div class="row"><span>' + (it.type === 'Series' ? 'Season ' + it.season + ', episode' : it.type === 'Course' ? 'Lesson' : 'Page') + '</span><span style="display:flex;align-items:center;gap:6px"><input class="m-field" data-posin value="' + it.pos + '" aria-label="Exact position"><span class="sec">of ' + it.total + '</span></span></div>' +
+        '<div class="acts" style="justify-content:space-between"><button type="button" class="m-btn ghost" data-openit>Open in Cairn</button><span style="display:flex;gap:8px"><button type="button" class="m-btn" data-x>Cancel</button><button type="button" class="m-btn pri" data-ok>Save</button></span></div>';
+      var inp = p.querySelector('[data-posin]');
+      setTimeout(function () { inp.focus(); inp.select(); }, 0);
+      function save() { setPos(k, inp.value); closeMacLayers(); render(); }
+      inp.onkeydown = function (e) { if (e.key === 'Enter') save(); if (e.key === 'Escape') closeMacLayers(); };
+      p.querySelector('[data-ok]').onclick = save;
+      p.querySelector('[data-x]').onclick = closeMacLayers;
+      p.querySelector('[data-openit]').onclick = function () { closeMacLayers(); gotoMacItem(k); };
+    });
+  }
+
+  function bindMac(rootEl) {
+    rootEl.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-act],[data-open]');
+      if (!t || !rootEl.contains(t)) return;
+      e.stopPropagation();
+      var k = t.getAttribute('data-k'), sid = +t.getAttribute('data-s');
+      if (t.hasAttribute('data-open')) { gotoMacItem(t.getAttribute('data-open')); return; }
+      switch (t.getAttribute('data-act')) {
+        case 'plus': plus(k); render(); break;
+        case 'add': macAddSessionPopover(t, k); break;
+        case 'push': macPushPopover(t, k); break;
+        case 'smenu': macSessionMenu(t, sessById(sid)); break;
+        case 'quick': var s = sessById(sid); var nf = nextFreeEvening(s.mins, s.id); reschedule(sid, nf); render(); macToast(rootEl.closest('.mk') || rootEl, 'Moved to ' + fDay(nf) + ', ' + fT(nf)); break;
+        case 'start': startItem(k); render(); break;
+        case 'settings': $('mac-settings').scrollIntoView({ behavior: 'smooth' }); break;
+        case 'catch': macCatchUp(t, k); break;
+        case 'pos': macPosPopover(t, k); break;
+        case 'gear': macMenu(t, [
+          { label: 'Open Cairn', kb: '⌘O', fn: function () { gotoMacItem('kar'); } },
+          { label: 'Settings…', kb: '⌘,', fn: function () { $('mac-settings').scrollIntoView({ behavior: 'smooth' }); } },
+          '-',
+          { label: 'Quit Cairn', kb: '⌘Q', fn: function () { macToast(desk, 'Quits Cairn and removes the menu bar item'); } }
+        ]); break;
+        case 'resume': S.items[k].status = 'in'; render(); break;
+        case 'pause': S.items[k].status = 'paused'; render(); break;
+        case 'dismisspush': S.pushedMsg[k] = false; render(); break;
+        case 'addmany': addSessions(k, plan(k, S.items[k].deadline).more); S.pushedMsg[k] = false; render(); break;
+      }
+    });
+    rootEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.hasAttribute('data-pos')) { setPos(e.target.getAttribute('data-pos'), e.target.value); render(); }
+    });
+    rootEl.addEventListener('change', function (e) {
+      if (e.target.hasAttribute && e.target.hasAttribute('data-pos')) { setPos(e.target.getAttribute('data-pos'), e.target.value); render(); }
+    });
+  }
+  $('mbIcon').addEventListener('click', function (e) { e.stopPropagation(); mbOpen = !mbOpen; closeMacLayers(); renderMbx(); });
+  mbx.addEventListener('click', function () { closeMacLayers(); }, true);
+  bindMac(mbx);
+
+  function showMacBanner(n) {
+    var b = $('macBanner');
+    b.innerHTML = '<button type="button" class="close" aria-label="Close">✕</button><svg class="app"><use href="#appicon"/></svg><div style="flex:1;min-width:0"><div class="meta2"><span>CAIRN</span><span>now</span></div><b>' + esc(n.title) + '</b><div class="body">' + esc(n.body) + '</div></div>' +
+      '<div class="opts"><button type="button" class="m-btn sm" data-bopts>Options ▾</button></div>';
+    b.hidden = false;
+    b.onclick = function (e) {
+      e.stopPropagation();
+      if (e.target.closest('.close')) { b.hidden = true; return; }
+      if (e.target.closest('[data-bopts]')) {
+        macMenu(e.target.closest('[data-bopts]'), [
+          { label: 'Add Session', fn: function () { var st = nextFreeEvening(S.length); addSession(n.k, st, S.length); b.hidden = true; render(); macToast(desk, 'Added ' + fDay(st) + ', ' + fT(st)); } },
+          { label: 'Push Deadline', fn: function () { if (behind(n.k).level) pushDeadline(n.k); b.hidden = true; render(); macToast(desk, 'Deadline moved to ' + fD(S.items[n.k].deadline)); } },
+          { label: 'Open', fn: function () { b.hidden = true; gotoMacItem(n.k); } }
+        ]);
+        return;
+      }
+      b.hidden = true; gotoMacItem(n.k);
+    };
+  }
+
+  /* Mac item page */
+  var macItemKey = 'kar';
+  function renderMacItem() {
+    var k = macItemKey, it = S.items[k], b = behind(k), w = $('macItemWin');
+    var side = '<div class="side"><div class="lights"><i></i><i></i><i></i></div>' +
+      '<a>' + ic('list') + ' Queue</a><a class="sel">' + ic('play') + ' Now</a><a>' + ic('back') + ' Look-back</a></div>';
+    var tb = '<div class="tb"><span class="back">' + ic('chevl') + '</span><span class="title">Now</span><span class="search">' + ic('search') + ' Search library</span><span class="tbtn">↻</span><span class="tbtn">' + ic('plus') + '</span></div>';
+    var statusCap = it.status === 'in' ? 'In progress' : it.status === 'paused' ? 'Paused' : 'Queued';
+    var c = '<div style="display:flex;align-items:baseline;gap:10px"><span style="font-size:26px;font-weight:600;flex:1">' + esc(it.title) + '</span><span class="capsule">' + it.type + '</span><span class="capsule">' + statusCap + '</span></div>' +
+      '<div style="font-size:15px;margin-top:4px"><span class="sec">' + esc(it.creator) + '</span> <span class="ter">' + it.year + '</span></div>';
+    // progress
+    c += '<div class="dsec"><div class="hdr"><h6>Progress &amp; Attempts</h6></div><div class="dbox">';
+    if (it.status === 'queued') c += '<button type="button" class="m-btn pri" data-act="start" data-k="' + k + '">▶ Start</button>';
+    else c += '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="sec">' + ic('clock') + ' Started ' + iso(it.started || TODAY) + '</span><span style="font-weight:600">' + progressText(it) + '</span><span style="flex:1"></span>' + macProgressControls(k) + '</div>' +
+      '<div style="display:flex;gap:6px;margin-top:10px">' + (it.status === 'paused' ? '<button type="button" class="m-btn" data-act="resume" data-k="' + k + '">Resume</button>' : '<button type="button" class="m-btn" data-act="pause" data-k="' + k + '">Pause</button>') + '<button type="button" class="m-btn">Finish</button><button type="button" class="m-btn">Drop</button></div>';
+    c += '</div></div>';
+    // deadline
+    c += '<div class="dsec"><div class="hdr"><h6>Deadline</h6>' + (it.deadline ? '<button type="button" class="m-btn">Edit</button><button type="button" class="m-btn" style="color:var(--red)">Clear</button>' : '<button type="button" class="m-btn">Set Deadline</button>') + '</div>';
+    if (it.deadline) {
+      c += '<div class="dbox"><div><b style="font-weight:500">Finish by ' + iso(it.deadline) + '</b> ' + (it.note ? '<span class="sec">(' + it.note + ')</span>' : '') + (b && b.level ? ' <span class="capsule orange">' + (b.level === 2 ? 'will miss' : 'behind') + '</span>' : '') + '</div>' +
+        '<div class="sec" style="font-size:11px;margin-top:4px">Start-by date: ' + iso(startBy(it)) + ' (' + Math.ceil(remaining(it) / it.pace) + ' days at your pace + 3 days’ slack)</div>';
+      if (b && b.level) c += '<div style="margin-top:8px;padding-top:8px;border-top:.5px solid var(--m-sep);display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="orange" style="font-size:12px;flex:1;min-width:240px">' + ic('warn') + ' ' + behindText(k) + '</span><button type="button" class="m-btn sm" data-act="add" data-k="' + k + '">Add Session</button><button type="button" class="m-btn sm" data-act="push" data-k="' + k + '">Push Deadline…</button></div>';
+      if (S.pushedMsg[k]) { var pl = plan(k, it.deadline); c += '<div style="margin-top:8px;padding-top:8px;border-top:.5px solid var(--m-sep);display:flex;align-items:center;gap:8px"><span style="font-size:12px;flex:1">' + ic('check') + ' Deadline moved. ' + (pl.more ? 'You need about ' + pl.more + ' more sessions.' : 'Your booked sessions cover it.') + '</span>' + (pl.more ? '<button type="button" class="m-btn sm" data-act="addmany" data-k="' + k + '">Add ' + pl.more + ' Sessions</button>' : '') + '<button type="button" class="m-btn sm ghost" data-act="dismisspush" data-k="' + k + '">Done</button></div>'; }
+      c += '</div>';
+    } else c += '<div class="sec">No deadline set.</div>';
+    c += '</div>';
+    // sessions
+    var ups = upcoming(k), ms = missedSessions().filter(function (s) { return s.k === k; });
+    c += '<div class="dsec"><div class="hdr"><h6>Sessions</h6><span class="sec" style="font-size:11px;display:flex;align-items:center;gap:5px"><span class="caldot" style="background:' + CALS[S.calendar] + '"></span>' + S.calendar + '</span><button type="button" class="m-btn" data-act="add" data-k="' + k + '">' + ic('plus') + ' Add Session</button></div><div class="dbox" style="padding:4px 10px">';
+    if (!ups.length && !ms.length) c += '<div class="sec" style="padding:6px 0">No sessions booked. Sessions are events in your ' + S.calendar + ' calendar.</div>';
+    ms.forEach(function (s) { var nf = nextFreeEvening(s.mins, s.id); c += '<div class="srow"><span class="mtime">' + fT(s.start) + '</span><span style="flex:1"><span class="ter">' + fDay(s.start) + ' · ' + fLen(s.mins) + '</span> <span class="capsule orange">missed</span></span><button type="button" class="m-btn sm split" data-act="quick" data-s="' + s.id + '">Move to ' + DOW[nf.getDay()] + ' ' + fT(nf) + '<span class="chev" data-act="smenu" data-s="' + s.id + '">▾</span></button></div>'; });
+    ups.forEach(function (s) { c += '<div class="srow"><span class="mtime">' + fT(s.start) + '</span><span style="flex:1">' + fDay(s.start) + ' <span class="sec">· ' + fLen(s.mins) + '</span></span><button type="button" class="m-btn ghost" data-act="smenu" data-s="' + s.id + '" aria-label="Session options">' + ic('more') + '</button></div>'; });
+    c += '</div></div>';
+    c += '<div class="dsec"><div class="hdr"><h6>Notes</h6></div><div class="sec" style="font-size:12px">Read-only Markdown body, unchanged.</div></div>';
+    w.innerHTML = side + '<div class="main">' + tb + '<div class="content">' + c + '</div></div>';
+  }
+  bindMac($('macItemWin'));
+
+  /* Mac settings */
+  function msw(key, on) { return '<button type="button" class="m-switch" role="switch" aria-checked="' + on + '" data-sw="' + key + '"></button>'; }
+  function renderMacSettings() {
+    var h = '<div class="tbar"><div class="lights"><i></i><i></i><i></i></div>Cairn Settings</div><div class="form">' +
+      '<div class="fsec collapsed"><h6>Pace</h6><div class="grp"><div class="fr"><span>Pages per day</span><span>30</span></div></div></div>' +
+      '<div class="fsec"><h6>Notifications</h6><div class="grp">' +
+        '<div class="fr"><span>Deadline reminders</span>' + msw('reminders', S.reminders) + '</div>' +
+        '<div class="fr new"><span>Behind alerts</span>' + msw('behindAlerts', S.behindAlerts) + '</div>' +
+        '<div class="fr new"><span>Also notify on this Mac</span>' + msw('macNotify', S.macNotify) + '</div>' +
+        '<div class="fr"><span>Reminder time</span><span class="stepper"><span class="val">09:00</span><span class="arrows"><button type="button">▲</button><button type="button">▼</button></span></span></div>' +
+      '</div><div class="foot">Your iPhone sends Cairn’s notifications. Turn on “Also notify on this Mac” to get them here as well. Behind alerts fire once when a deadline item eats into its slack, and again only if it would miss the deadline.</div></div>' +
+      '<div class="fsec"><h6>Reading Sessions</h6><div class="grp">' +
+        '<div class="fr new"><span>Calendar</span><button type="button" class="m-popup" data-calpick><span class="caldot" style="background:' + CALS[S.calendar] + '"></span>' + S.calendar + '<span class="ud">▴<br>▾</span></button></div>' +
+        '<div class="fr new"><span>Default length</span><button type="button" class="m-popup" data-lenpick>' + fLen(S.length) + '<span class="ud">▴<br>▾</span></button></div>' +
+        '<div class="fr new"><span>Usual time</span><span class="sec">21:00, learned from your sessions</span></div>' +
+        '<div class="fr new"><span>Per session</span><span style="display:flex;gap:5px;align-items:center"><input class="m-field" value="' + S.per.Book + '" style="width:38px" aria-label="Pages per session"><span class="sec">pages</span><input class="m-field" value="' + S.per.Series + '" style="width:30px" aria-label="Episodes per session"><span class="sec">episodes</span><input class="m-field" value="' + S.per.Course + '" style="width:30px" aria-label="Lessons per session"><span class="sec">lesson</span></span></div>' +
+      '</div><div class="foot">Sessions are ordinary events in this calendar, linked back to the item. Cairn reads your calendars on this Mac to find a free evening and warn about clashes; nothing leaves the device. “Per session” is how much you get through in one session, used to say how many sessions a deadline needs.</div></div>' +
+      '<div class="fsec"><h6>Menu Bar</h6><div class="grp">' +
+        '<div class="fr new"><span>Open at login and show Today in the menu bar</span>' + msw('atLogin', S.atLogin) + '</div>' +
+      '</div></div></div>';
+    $('macSettings').innerHTML = h;
+  }
+  $('macSettings').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var sw = e.target.closest('[data-sw]');
+    if (sw) { var k = sw.getAttribute('data-sw'); S[k] = !S[k]; render(); return; }
+    var cp = e.target.closest('[data-calpick]');
+    if (cp) { macMenu(cp, Object.keys(CALS).map(function (c) { return { label: '<span class="caldot" style="background:' + CALS[c] + '"></span>&nbsp; ' + c + (c === S.calendar ? ' ✓' : ''), fn: function () { S.calendar = c; render(); } }; })); return; }
+    var lp = e.target.closest('[data-lenpick]');
+    if (lp) { macMenu(lp, [30, 60, 90, 120].map(function (m) { return { label: fLen(m) + (m === S.length ? ' ✓' : ''), fn: function () { S.length = m; render(); } }; })); }
+  });
+
+  /* ════════════ iPhone ════════════ */
+  var lockEl = $('lockScreen'), appEl = $('appScreen'), S_SCALE = 0.78;
+  function sbar(dark) { return '<div class="island"></div><div class="sbar"' + (dark ? ' style="color:#fff"' : '') + '><span>19:42</span><span class="ind"><span style="font-size:13px">●●●●</span><span class="bat"></span></span></div>'; }
+  function renderLock() {
+    var h = '<div class="lock">' + sbar(true) + '<div class="date">Friday 11 December</div><div class="clock">19:42</div><div class="stack">';
+    if (!S.lockNotes.length) h += '<div style="text-align:center;opacity:.6;font-size:15px">No notifications</div>';
+    S.lockNotes.forEach(function (n, i) {
+      h += '<button type="button" class="lnote" data-ln="' + i + '"><svg class="app"><use href="#appicon"/></svg><div style="flex:1;min-width:0"><div class="top"><b>' + esc(n.title) + '</b><span>' + n.time + '</span></div><div class="body">' + esc(n.body) + '</div></div></button>';
+    });
+    h += '</div><div class="bottom"><i></i><i></i></div><div class="home-ind" style="background:#fff"></div></div>';
+    lockEl.innerHTML = h;
+  }
+  lockEl.addEventListener('click', function (e) {
+    var ln = e.target.closest('[data-ln]');
+    if (ln) {
+      var i = +ln.getAttribute('data-ln'), n = S.lockNotes[i];
+      var ex = doc.createElement('div'); ex.className = 'lexp';
+      ex.innerHTML = '<div class="card"><div style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><svg style="width:26px;height:26px"><use href="#appicon"/></svg><span style="font-size:13px;opacity:.6">CAIRN · now</span></div><b>' + esc(n.title) + '</b><div>' + esc(n.body) + '</div></div>' +
+        '<div class="acts"><button type="button" data-la="add">Add Session <span>' + ic('cal') + '</span></button><button type="button" data-la="push">Push Deadline <span>' + ic('arrow') + '</span></button><button type="button" data-la="open">Open <span>' + ic('chev') + '</span></button></div>';
+      lockEl.appendChild(ex);
+      ex.onclick = function (ev) {
+        var a = ev.target.closest('[data-la]');
+        ex.remove();
+        if (!a) return;
+        S.lockNotes.splice(i, 1);
+        var act = a.getAttribute('data-la');
+        if (act === 'add') { var st = nextFreeEvening(S.length); addSession(n.k, st, S.length); render(); iToast('Added ' + fDay(st) + ', ' + fT(st)); }
+        else if (act === 'push') { if (behind(n.k) && behind(n.k).level) pushDeadline(n.k); render(); iToast('Deadline moved to ' + fD(S.items[n.k].deadline)); }
+        else { S.iTab = 'today'; S.iStack = [n.k]; render(); }
+      };
+    }
+  });
+
+  function iToast(t) { var el = doc.createElement('div'); el.className = 'toast'; el.textContent = t; appEl.appendChild(el); setTimeout(function () { el.remove(); }, 2200); }
+  function iCloseLayers() { appEl.querySelectorAll('.dim,.sheet,.cmenu').forEach(function (x) { x.remove(); }); }
+  function iSheet(title, build, okLabel) {
+    iCloseLayers();
+    var dim = doc.createElement('div'); dim.className = 'dim'; dim.onclick = iCloseLayers;
+    var sh = doc.createElement('div'); sh.className = 'sheet';
+    appEl.appendChild(dim); appEl.appendChild(sh);
+    sh.innerHTML = '<div class="grab"></div><div class="sh"><button type="button" class="round" data-x aria-label="Cancel">' + ic('x') + '</button><h5>' + title + '</h5>' + (okLabel ? '<button type="button" class="round ok" data-ok aria-label="' + okLabel + '">' + ic('check') + '</button>' : '<span style="width:40px"></span>') + '</div><div class="sb"></div>';
+    sh.querySelector('[data-x]').onclick = iCloseLayers;
+    build(sh.querySelector('.sb'), sh.querySelector('[data-ok]'));
+  }
+  function iMenu(anchor, entries) {
+    iCloseLayers();
+    var dim = doc.createElement('div'); dim.className = 'dim light'; dim.onclick = iCloseLayers;
+    var m = doc.createElement('div'); m.className = 'cmenu';
+    entries.forEach(function (e) {
+      if (e === '-') { m.appendChild(doc.createElement('hr')); return; }
+      var b = doc.createElement('button'); b.type = 'button'; if (e.destr) b.className = 'destr';
+      b.innerHTML = '<span>' + e.label + (e.sub ? '<small class="' + (e.subCls || '') + '">' + e.sub + '</small>' : '') + '</span>' + (e.icon ? ic(e.icon) : '');
+      b.onclick = function () { iCloseLayers(); e.fn(); };
+      m.appendChild(b);
+    });
+    appEl.appendChild(dim); appEl.appendChild(m);
+    var sr = appEl.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+    var top = (ar.bottom - sr.top) / S_SCALE + 6, right = (sr.right - ar.right) / S_SCALE;
+    if (top + m.offsetHeight > 760) top = (ar.top - sr.top) / S_SCALE - m.offsetHeight - 6;
+    m.style.top = top + 'px'; m.style.right = Math.max(12, right) + 'px';
+  }
+
+  function iAddSessionSheet(k, existingId) {
+    var s = existingId ? sessById(existingId) : null;
+    var st = newPicker(s ? s.start : nextFreeEvening(S.length), s ? s.mins : S.length);
+    iSheet(s ? 'Reschedule' : 'Add Session', function (body, ok) {
+      function draw() {
+        var start = pickerStart(st), clash = clashWith(start, st.mins, existingId);
+        body.innerHTML = '<div class="lead">' + esc(S.items[k].verb + ': ' + S.items[k].title) + '</div>' +
+          '<div class="igroup" style="margin-top:12px;padding:10px 8px">' + calHTML(st) + '</div>' +
+          '<div class="igroup" style="margin-top:14px"><div class="icell"><span class="grow">Time</span><span class="ipill"><button type="button" data-t="-15">−</button><span>' + fT(start) + '</span><button type="button" data-t="15">+</button></span></div>' +
+          '<div class="icell" style="display:block"><div style="margin-bottom:8px">Length</div><div class="seg">' + [30, 60, 90, 120].map(function (m) { return '<button type="button" data-len="' + m + '" class="' + (m === st.mins ? 'on' : '') + '">' + fLen(m).replace(' hours', ' h').replace(' hour', ' h') + '</button>'; }).join('') + '</div></div>' +
+          '<div class="icell"><span class="grow">Calendar</span><span class="val" style="display:flex;align-items:center;gap:6px"><span class="caldot" style="background:' + CALS[S.calendar] + '"></span>' + S.calendar + '</span></div></div>' +
+          (clash ? '<div class="ifoot" style="color:var(--i-orange)">Clashes with ' + esc(clash) + '</div>' : '<div class="ifoot">Free in your calendar.</div>');
+        bindCal(body, st, draw);
+        body.querySelectorAll('[data-t]').forEach(function (b) { b.onclick = function () { st.min = Math.max(0, Math.min(23 * 60 + 45, st.min + +b.getAttribute('data-t'))); draw(); }; });
+        body.querySelectorAll('[data-len]').forEach(function (b) { b.onclick = function () { st.mins = +b.getAttribute('data-len'); draw(); }; });
+      }
+      draw();
+      ok.onclick = function () {
+        var startD = pickerStart(st);
+        if (s) { reschedule(s.id, startD); s.mins = st.mins; } else addSession(k, startD, st.mins);
+        iCloseLayers(); render(); iToast((s ? 'Moved to ' : 'Added ') + fDay(startD) + ', ' + fT(startD));
+      };
+    }, 'Save');
+  }
+  function iRescheduleSheet(s) {
+    var tm = tomorrowSameTime(s), nf = nextFreeEvening(s.mins, s.id), c1 = clashWith(tm, s.mins, s.id);
+    iSheet('Reschedule', function (body) {
+      body.innerHTML = '<div class="lead">' + esc(S.items[s.k].verb + ': ' + S.items[s.k].title) + '<br>' + fDay(s.start) + ', ' + fT(s.start) + '</div>' +
+        '<div class="igroup" style="margin-top:14px">' +
+        '<div class="icell tap" data-r="nf"><span class="grow"><div class="t">Next free evening</div><div class="s">' + fDay(nf) + ', ' + fT(nf) + '</div></span><span class="chev">' + ic('chev') + '</span></div>' +
+        '<div class="icell tap" data-r="tm"><span class="grow"><div class="t">Tomorrow, same time</div><div class="s' + (c1 ? ' orange' : '') + '">' + fT(tm) + (c1 ? ' · clashes with ' + esc(c1) : '') + '</div></span><span class="chev">' + ic('chev') + '</span></div>' +
+        '<div class="icell tap" data-r="pick"><span class="grow"><div class="t">Choose a time…</div></span><span class="chev">' + ic('chev') + '</span></div></div>' +
+        '<div class="igroup" style="margin-top:14px"><div class="icell tap" data-r="del"><span class="grow" style="color:var(--red)">Delete Session</span></div></div>';
+      body.querySelectorAll('[data-r]').forEach(function (r) {
+        r.onclick = function () {
+          var a = r.getAttribute('data-r');
+          if (a === 'pick') { iAddSessionSheet(s.k, s.id); return; }
+          if (a === 'del') { deleteSession(s.id); iCloseLayers(); render(); iToast('Session deleted'); return; }
+          var to = a === 'nf' ? nf : tm; reschedule(s.id, to); iCloseLayers(); render(); iToast('Moved to ' + fDay(to) + ', ' + fT(to));
+        };
+      });
+    });
+  }
+  function iPushSheet(k) {
+    var b = behind(k), it = S.items[k];
+    iSheet('Push Deadline', function (body) {
+      var pl = plan(k, b.pushTo);
+      body.innerHTML = '<div style="text-align:center;margin:10px 0 4px;font-size:44px;color:var(--i-orange)">' + ic('cal') + '</div>' +
+        '<div style="text-align:center;font-size:22px;font-weight:700;margin-bottom:4px">' + fD(it.deadline) + ' → ' + fD(b.pushTo) + '</div>' +
+        '<div class="lead">At ' + it.pace + ' pages a day you’d finish ' + fD(b.finish) + '. ' + fD(b.pushTo) + ' keeps your 3 days’ slack' + (it.note ? ' for ' + it.note : '') + '.<br>At ' + pl.per + ' ' + pl.unit + ' a session you need ' + pl.need + ' sessions; ' + pl.booked + ' are booked.</div>' +
+        '<div style="padding:22px 20px 0">' + (pl.more ? '<button type="button" class="i-btn pri big" data-okadd>Push and Add ' + pl.more + ' Sessions</button>' : '') + '<button type="button" class="i-btn ' + (pl.more ? 'plain' : 'pri') + ' big" data-ok2 style="margin-top:6px">Push Only</button></div>';
+      body.querySelector('[data-ok2]').onclick = function () { pushDeadline(k); iCloseLayers(); render(); iToast('Deadline moved to ' + fD(S.items[k].deadline)); };
+      var pa = body.querySelector('[data-okadd]');
+      if (pa) pa.onclick = function () { pushDeadline(k); addSessions(k, pl.more); S.pushedMsg[k] = false; iCloseLayers(); render(); iToast(pl.more + ' sessions added at 21:00'); };
+    });
+  }
+  function iProgressSheet(k) {
+    var it = S.items[k], v = it.pos;
+    iSheet('Log Progress', function (body, ok) {
+      function draw() {
+        body.innerHTML = '<div class="lead">' + esc(it.title) + '</div>' +
+          '<div style="text-align:center;margin:18px 0 6px;font-size:15px;color:var(--i-sec)">' + (it.type === 'Series' ? 'Season ' + it.season + ', episode' : it.type === 'Course' ? 'Lesson' : 'Page') + '</div>' +
+          '<div style="display:flex;justify-content:center;align-items:center;gap:18px"><button type="button" class="i-btn" data-d="-1" style="width:48px;height:48px;font-size:24px;padding:0">−</button><span style="font-size:48px;font-weight:700;min-width:120px;text-align:center" class="tabnum">' + v + '</span><button type="button" class="i-btn" data-d="1" style="width:48px;height:48px;font-size:24px;padding:0">+</button></div>' +
+          '<div style="text-align:center;color:var(--i-sec);font-size:15px">of ' + it.total + '</div>' +
+          '<div style="display:flex;justify-content:center;gap:8px;margin-top:16px">' + (it.type === 'Book' ? '<button type="button" class="i-btn" data-d="10">+10</button><button type="button" class="i-btn" data-d="' + it.pace + '">+' + it.pace + ' (a day)</button>' : '<button type="button" class="i-btn" data-d="1">+1 ' + unitHint(it) + '</button>') + '</div>';
+        body.querySelectorAll('[data-d]').forEach(function (b) { b.onclick = function () { v = Math.max(0, Math.min(it.total, v + +b.getAttribute('data-d'))); draw(); }; });
+      }
+      draw();
+      ok.onclick = function () { setPos(k, v); iCloseLayers(); render(); iToast('Progress saved: ' + progressText(it)); };
+    }, 'Save');
+  }
+
+  var TILE = { Book: ['book', '#2E7D5B'], Series: ['tv', '#AF52DE'], Course: ['cap', '#007AFF'] };
+  function tile(it) { var t = TILE[it.type]; return '<div class="tile" style="background:' + t[1] + '">' + ic(t[0]) + '</div>'; }
+  function pbar(it) { return '<div class="pbar"><i style="width:' + Math.round(it.pos / it.total * 100) + '%"></i></div>'; }
+  function iTodayHTML() {
+    var bk = behindKeys(), ms = missedSessions(), up = upcoming(), next = up[0], rest = up.slice(1, 4), ss = startSoon();
+    var inprog = Object.keys(S.items).filter(function (k) { return S.items[k].status === 'in'; });
+    var h = '<div class="navbar" style="min-height:20px"></div><div class="ltitle">Today</div><div class="lsub">Friday 11 December</div>';
+    if (next) {
+      var it = S.items[next.k], pct = Math.round(it.pos / it.total * 100);
+      h += '<div class="hero"><div class="eb">' + ic('clock') + ' Up next · ' + fT(next.start) + '–' + fT(sessEnd(next)) + '</div>' +
+        '<div class="ht">' + esc(it.title) + '</div><div class="hs">' + it.verb + ' · ' + inTime(next) + '</div>' +
+        '<div class="pbar"><i style="width:' + pct + '%"></i></div><div class="pl"><span>' + progressText(it) + '</span><span>' + pct + '%</span></div>' +
+        '<div class="hb"><button type="button" class="i-btn w" data-act="log" data-k="' + next.k + '">Log Progress</button><button type="button" class="i-btn" data-act="smenu" data-s="' + next.id + '">Reschedule</button></div></div>';
+    }
+    if (bk.length || ms.length) {
+      h += '<div class="ihdr">Needs Attention</div><div class="igroup">';
+      bk.forEach(function (k) {
+        var it = S.items[k], b = behind(k);
+        h += '<div class="icell top"><div class="attn">' + ic('warn') + '</div><div class="grow"><div class="t b tap" data-open="' + k + '">' + esc(it.title) + '</div><div class="s">' + (b.level === 2 ? 'Will miss' : 'Behind') + ' · would finish ' + fD(b.finish) + ', due ' + fD(it.deadline) + '</div>' +
+          '<div class="btns"><button type="button" class="i-btn" data-act="add" data-k="' + k + '">Add Session</button><button type="button" class="i-btn" data-act="push" data-k="' + k + '">Push Deadline</button></div></div></div>';
+      });
+      ms.forEach(function (s) {
+        var nf = nextFreeEvening(s.mins, s.id);
+        h += '<div class="icell top"><div class="attn">' + ic('clock') + '</div><div class="grow"><div class="t b">Missed ' + DOW[s.start.getDay()] + ' ' + fT(s.start) + '</div><div class="s">' + esc(S.items[s.k].title) + ' · no progress logged</div>' +
+          '<div class="btns"><button type="button" class="i-btn pri" data-act="quick" data-s="' + s.id + '">Move to ' + DOW[nf.getDay()] + ' ' + fT(nf) + '</button><button type="button" class="i-btn" data-act="smenu" data-s="' + s.id + '" aria-label="More options">' + ic('more') + '</button></div></div></div>';
+      });
+      h += '</div>';
+    }
+    if (rest.length) {
+      h += '<div class="ihdr">Coming Up</div><div class="igroup">';
+      rest.forEach(function (s) {
+        h += '<div class="icell"><div class="calbar" style="background:' + CALS[S.calendar] + '"></div><div class="itime">' + fT(s.start) + '<small>' + DOW[s.start.getDay()] + '</small></div><div class="grow"><div class="t">' + esc(S.items[s.k].title) + '</div><div class="s">' + fDay(s.start) + ' · ' + fLen(s.mins) + '</div></div><button type="button" class="i-btn plain" data-act="smenu" data-s="' + s.id + '" aria-label="Session options" style="font-size:22px">' + ic('more') + '</button></div>';
+      });
+      h += '</div>';
+    }
+    if (ss.length) {
+      h += '<div class="ihdr">Time to Start</div><div class="igroup">';
+      ss.forEach(function (k) { var it = S.items[k]; h += '<div class="icell">' + tile(it) + '<div class="grow"><div class="t">' + esc(it.title) + '</div><div class="s">Start by <span style="color:var(--i-orange)">' + fD(startBy(it)) + '</span>' + (it.note ? ' · ' + it.note : '') + '</div></div><button type="button" class="i-btn" data-act="start" data-k="' + k + '">Start</button></div>'; });
+      h += '</div>';
+    }
+    h += '<div class="ihdr">In Progress</div><div class="igroup">';
+    inprog.forEach(function (k) {
+      var it = S.items[k];
+      h += '<div class="icell">' + tile(it) + '<div class="grow tap" data-open="' + k + '"><div class="t">' + esc(it.title) + '</div><div class="s" style="font-size:13px">' + progressText(it) + '</div>' + pbar(it) + '</div><button type="button" class="i-btn" data-act="plus" data-k="' + k + '">' + plusLabel(it) + '</button></div>';
+    });
+    h += '</div>';
+    return h;
+  }
+  function iNowHTML() {
+    var h = '<div class="navbar"><span></span><span></span></div><div class="ltitle">Now</div>';
+    [['in', 'In Progress'], ['paused', 'Paused']].forEach(function (g) {
+      var ks = Object.keys(S.items).filter(function (k) { return S.items[k].status === g[0]; });
+      if (!ks.length) return;
+      h += '<div class="ihdr">' + g[1] + '</div><div class="igroup">';
+      ks.forEach(function (k) {
+        var it = S.items[k], b = behind(k);
+        h += '<div class="icell tap" data-open="' + k + '">' + tile(it) + '<div class="grow"><div class="t b">' + esc(it.title) + '</div><div class="s" style="font-size:13px">' + it.type + (it.fmt ? ' · ' + it.fmt : '') + ' · ' + progressText(it) + (b && b.level ? ' · <span style="color:var(--i-orange)">behind</span>' : '') + '</div>' + pbar(it) + '</div><span class="chev">' + ic('chev') + '</span></div>';
+      });
+      h += '</div>';
+    });
+    return h;
+  }
+  function iItemHTML(k) {
+    var it = S.items[k], b = behind(k), ups = upcoming(k), ms = missedSessions().filter(function (s) { return s.k === k; });
+    var h = '<div class="navbar"><button type="button" class="back" data-act="back">' + ic('chevl') + ' ' + (S.iTab === 'now' ? 'Now' : 'Today') + '</button><button type="button" class="round" aria-label="More">' + ic('more') + '</button></div>' +
+      '<div style="padding:4px 20px 0"><div style="font-size:28px;font-weight:700;line-height:1.15">' + esc(it.title) + '</div><div style="color:var(--i-sec);margin-top:4px">' + esc(it.creator) + ' · ' + it.year + '</div></div>';
+    if (it.status === 'queued') { h += '<div style="padding:16px"><button type="button" class="i-btn pri big" data-act="start" data-k="' + k + '">Start</button></div>'; }
+    else {
+      h += '<div class="ihdr">Progress</div><div class="igroup"><div class="icell"><span class="grow">' + (it.type === 'Series' ? 'Season ' + it.season + ' episode' : it.type === 'Course' ? 'Lesson' : 'Page') + '</span><span class="posfield"><input data-pos="' + k + '" value="' + it.pos + '" inputmode="numeric" aria-label="Current ' + unitHint(it) + '"><span class="val">of ' + it.total + '</span></span></div>' +
+        '<div class="icell"><span class="grow val">Started ' + fD(it.started || TODAY) + '</span><button type="button" class="i-btn" data-act="plus" data-k="' + k + '">' + plusLabel(it) + '</button></div></div>';
+    }
+    if (it.deadline) {
+      h += '<div class="ihdr">Deadline</div><div class="igroup"><div class="icell"><span class="grow">Finish by</span><span class="val">' + fD(it.deadline) + (it.note ? ' · ' + it.note : '') + '</span></div><div class="icell"><span class="grow">Start by</span><span class="val">' + fD(startBy(it)) + '</span></div>';
+      if (b && b.level) h += '<div class="icell" style="display:block"><div class="s orange">' + behindText(k) + '</div><div class="btns"><button type="button" class="i-btn" data-act="add" data-k="' + k + '">Add Session</button><button type="button" class="i-btn" data-act="push" data-k="' + k + '">Push Deadline</button></div></div>';
+      h += '</div>';
+      if (S.pushedMsg[k]) { var pl = plan(k, it.deadline); h += '<div class="ifoot">Deadline moved. ' + (pl.more ? 'You need about ' + pl.more + ' more sessions. <span class="i-link" data-act="addmany" data-k="' + k + '">Add ' + pl.more + ' Sessions</span>' : 'Your booked sessions cover it.') + '</div>'; }
+    }
+    h += '<div class="ihdr">Sessions</div><div class="igroup">';
+    ms.forEach(function (s) { h += '<div class="icell"><div class="itime">' + fT(s.start) + '<small>' + DOW[s.start.getDay()] + '</small></div><div class="grow s orange">Missed</div><button type="button" class="i-btn" data-act="smenu" data-s="' + s.id + '">Reschedule</button></div>'; });
+    ups.forEach(function (s) { h += '<div class="icell"><div class="itime">' + fT(s.start) + '<small>' + DOW[s.start.getDay()] + '</small></div><div class="grow">' + fDay(s.start) + '<div class="s">' + fLen(s.mins) + '</div></div><button type="button" class="i-btn plain" data-act="smenu" data-s="' + s.id + '" aria-label="Session options" style="font-size:22px">' + ic('more') + '</button></div>'; });
+    h += '<div class="icell tap" data-act="add" data-k="' + k + '"><span class="i-link">' + ic('plus') + ' Add Session</span></div></div>';
+    if (it.status !== 'queued') h += '<div class="ihdr"></div><div class="igroup">' + (it.status === 'paused' ? '<div class="icell tap" data-act="resume" data-k="' + k + '"><span class="i-link">Resume</span></div>' : '<div class="icell tap" data-act="pause" data-k="' + k + '"><span class="i-link">Pause</span></div>') + '<div class="icell"><span class="i-link">Finish</span></div><div class="icell"><span style="color:var(--red)">Drop</span></div></div>';
+    return h;
+  }
+  function iSettingsHTML() {
+    function sw(key) { return '<button type="button" class="i-switch" role="switch" aria-checked="' + S[key] + '" data-isw="' + key + '"></button>'; }
+    return '<div class="navbar"><span></span><span></span></div><div class="ltitle">Settings</div>' +
+      '<div class="ihdr">Notifications</div><div class="igroup"><div class="icell"><span class="grow">Deadline reminders</span>' + sw('reminders') + '</div><div class="icell"><span class="grow">Behind alerts</span>' + sw('behindAlerts') + '</div><div class="icell"><span class="grow">Reminder time</span><span class="ipill"><span>09:00</span></span></div></div>' +
+      '<div class="ifoot">This iPhone sends Cairn’s notifications. Your Mac sends them too only if you turn that on in its Settings.</div>' +
+      '<div class="ihdr">Reading Sessions</div><div class="igroup"><div class="icell tap" data-icp><span class="grow">Calendar</span><span class="val" style="display:flex;align-items:center;gap:6px"><span class="caldot" style="background:' + CALS[S.calendar] + '"></span>' + S.calendar + ' ' + ic('chev') + '</span></div><div class="icell"><span class="grow">Default length</span><span class="val">' + fLen(S.length) + '</span></div><div class="icell"><span class="grow">Usual time</span><span class="val">21:00</span></div><div class="icell"><span class="grow">Per session</span><span class="val">' + S.per.Book + ' pages · ' + S.per.Series + ' episodes · ' + S.per.Course + ' lesson</span></div></div>' +
+      '<div class="ifoot">The usual time is learned from the sessions you book. Cairn reads your calendars on this iPhone to find a free evening; nothing leaves the device.</div>';
+  }
+  function renderApp() {
+    var keep = appEl.querySelector('.iview'), sc = keep ? keep.scrollTop : 0;
+    var top = S.iStack[S.iStack.length - 1], body;
+    if (top) body = iItemHTML(top);
+    else if (S.iTab === 'now') body = iNowHTML();
+    else if (S.iTab === 'settings') body = iSettingsHTML();
+    else body = iTodayHTML();
+    var badge = behindKeys().length + missedSessions().length;
+    appEl.innerHTML = sbar(false) + '<div class="iview" style="top:54px">' + body + '</div>' +
+      '<div class="tabbar">' +
+      '<button type="button" data-act="tab" data-tab="today" class="' + (S.iTab === 'today' ? 'on' : '') + '">' + ic('sun') + 'Today' + (badge ? '<span class="badge">' + badge + '</span>' : '') + '</button>' +
+      '<button type="button" data-act="tab" data-tab="now" class="' + (S.iTab === 'now' ? 'on' : '') + '">' + ic('play') + 'Now</button>' +
+      '<button type="button" data-act="tab" data-tab="settings" class="' + (S.iTab === 'settings' ? 'on' : '') + '">' + ic('gear') + 'Settings</button></div><div class="home-ind"></div>';
+    var v = appEl.querySelector('.iview'); if (v && keep && !lastNav) v.scrollTop = sc; lastNav = false;
+  }
+  var lastNav = false;
+  appEl.addEventListener('click', function (e) {
+    if (e.target.closest('.sheet,.cmenu,.dim')) return;
+    var isw = e.target.closest('[data-isw]');
+    if (isw) { var key = isw.getAttribute('data-isw'); S[key] = !S[key]; render(); return; }
+    if (e.target.closest('[data-icp]')) { iMenu(e.target.closest('[data-icp]'), Object.keys(CALS).map(function (c) { return { label: c, icon: c === S.calendar ? 'check' : null, fn: function () { S.calendar = c; render(); } }; })); return; }
+    var t = e.target.closest('[data-act],[data-open]');
+    if (!t) return;
+    var k = t.getAttribute('data-k'), sid = +t.getAttribute('data-s');
+    if (t.hasAttribute('data-open') && !t.hasAttribute('data-act')) {
+      if (S.iTab === 'today' && t.closest('.icell') && t.closest('.icell').querySelector('[data-act="plus"]')) { iProgressSheet(t.getAttribute('data-open')); return; }
+      S.iStack.push(t.getAttribute('data-open')); lastNav = true; render(); return;
+    }
+    switch (t.getAttribute('data-act')) {
+      case 'tab': S.iTab = t.getAttribute('data-tab'); S.iStack = []; lastNav = true; render(); break;
+      case 'back': S.iStack.pop(); lastNav = true; render(); break;
+      case 'plus': plus(k); render(); iToast(progressText(S.items[k])); break;
+      case 'add': iAddSessionSheet(k); break;
+      case 'log': iProgressSheet(k); break;
+      case 'addmany': addSessions(k, plan(k, S.items[k].deadline).more); S.pushedMsg[k] = false; render(); iToast('Sessions added at 21:00'); break;
+      case 'push': iPushSheet(k); break;
+      case 'start': startItem(k); render(); break;
+      case 'resume': S.items[k].status = 'in'; render(); break;
+      case 'pause': S.items[k].status = 'paused'; render(); break;
+      case 'quick': var s = sessById(sid), nf = nextFreeEvening(s.mins, s.id); reschedule(sid, nf); render(); iToast('Moved to ' + fDay(nf) + ', ' + fT(nf)); break;
+      case 'smenu':
+        var s2 = sessById(sid), tm = tomorrowSameTime(s2), nf2 = nextFreeEvening(s2.mins, s2.id), c1 = clashWith(tm, s2.mins, s2.id);
+        iMenu(t, [
+          { label: 'Next free evening', sub: fDay(nf2) + ', ' + fT(nf2), icon: 'arrow', fn: function () { reschedule(sid, nf2); render(); iToast('Moved to ' + fDay(nf2) + ', ' + fT(nf2)); } },
+          { label: 'Tomorrow, ' + fT(tm), sub: c1 ? 'Clashes with ' + c1 : null, subCls: 'orange', icon: 'clock', fn: function () { reschedule(sid, tm); render(); } },
+          { label: 'Choose…', icon: 'cal', fn: function () { iAddSessionSheet(s2.k, sid); } },
+          '-',
+          { label: 'Open in Calendar', icon: 'cal', fn: function () { iToast('Opens the event in Calendar'); } },
+          { label: 'Delete Session', destr: true, icon: 'x', fn: function () { deleteSession(sid); render(); } }
+        ]);
+        break;
+    }
+  });
+  appEl.addEventListener('change', function (e) { if (e.target.hasAttribute && e.target.hasAttribute('data-pos')) { setPos(e.target.getAttribute('data-pos'), e.target.value); render(); } });
+  appEl.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.hasAttribute('data-pos')) { e.target.blur(); } });
+
+  /* render everything from the one state */
+  function render() {
+    renderMbx(); renderMacItem(); renderMacSettings(); renderLock(); renderApp();
+    var bk = behindKeys();
+    if (!$('demoState').dataset.keep) $('demoState').textContent = bk.length ? 'Behind: ' + bk.map(function (k) { return S.items[k].title; }).join(', ') : 'Nothing is behind.';
+  }
+  function reset() { S = fresh(); mbOpen = false; macItemKey = 'kar'; $('macBanner').hidden = true; closeMacLayers(); render(); }
+  $('sendNotif').addEventListener('click', function (e) { e.stopPropagation(); sendNotification(); });
+  $('resetDemo').addEventListener('click', function (e) { e.stopPropagation(); reset(); });
+  reset();
+})();
+</script>
+</body>
+</html>
