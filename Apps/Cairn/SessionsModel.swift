@@ -247,6 +247,22 @@ final class SessionsModel {
         return TodaySnapshot.build(items: items, sessions: sessions, pace: pace, nextFreeEvenings: nextFree, now: now)
     }
 
+    /// Next free evening, tomorrow same time and its clash for each session, for reschedule menus.
+    /// Empty without full calendar access.
+    func rescheduleChoices(for sessions: [Session], usualTimeFallback fallback: ClockTime) async -> [String: ItemSessionRow] {
+        lastFallback = fallback
+        guard await client.authorizationStatus() == .full else { return [:] }
+        let planner = makePlanner()
+        var choices: [String: ItemSessionRow] = [:]
+        for session in sessions where choices[session.id] == nil {
+            let tomorrow = planner.tomorrowSameTime(as: session.start)
+            let clash = try? await planner.clashingEventTitle(at: tomorrow, length: session.length, ignoring: session.id)
+            guard let next = try? await planner.nextFreeEvening(length: session.length, ignoring: session.id) else { continue }
+            choices[session.id] = ItemSessionRow(session: session, tomorrow: tomorrow, tomorrowClash: clash, nextFree: next)
+        }
+        return choices
+    }
+
     /// Moves a session to its next free evening, worked out now.
     func moveToNextFreeEvening(_ session: Session, usualTimeFallback fallback: ClockTime) async throws {
         let next = try await nextFreeEvening(lengthMinutes: session.lengthMinutes, usualTimeFallback: fallback, ignoring: session.id)

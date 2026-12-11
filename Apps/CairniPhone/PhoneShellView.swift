@@ -4,37 +4,53 @@ import CairnModel
 import CairnLibrary
 
 struct PhoneShellView: View {
-    var model: PhoneLibraryModel
+    @Bindable var model: PhoneLibraryModel
 
     var body: some View {
-        TabView {
-            Tab("Today", systemImage: "sun.max") {
-                PhoneTabPage(model: model, title: "Today") {
-                    TodayPlaceholder()
+        TabView(selection: $model.selectedTab) {
+            Tab("Today", systemImage: "sun.max", value: PhoneTab.today) {
+                PhoneTabPage(model: model, title: "Today", path: $model.todayPath) {
+                    PhoneTodayPage(model: model)
+                        .task { await model.prepareSessions() }
                 }
             }
-            Tab("Now", systemImage: "play.circle") {
-                PhoneTabPage(model: model, title: "Now") {
+            .badge(model.today.attentionCount)
+            Tab("Now", systemImage: "play.circle", value: PhoneTab.now) {
+                PhoneTabPage(model: model, title: "Now", path: $model.nowPath) {
                     NowPage(model: model)
                 }
             }
-            Tab("Settings", systemImage: "gearshape") {
-                PhoneTabPage(model: model, title: "Settings") {
-                    SettingsPlaceholder()
+            Tab("Settings", systemImage: "gearshape", value: PhoneTab.settings) {
+                PhoneTabPage(model: model, title: "Settings", path: .constant([])) {
+                    PhoneSettingsPage(model: model)
                 }
             }
         }
         .tint(.accentColor)
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast {
+                Text(toast)
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 96)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+        }
+        .animation(.snappy, value: model.toast)
     }
 }
 
 private struct PhoneTabPage<Content: View>: View {
     var model: PhoneLibraryModel
     var title: String
+    @Binding var path: [UUID]
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if model.phase == .opening {
                     ProgressView("Opening library…")
@@ -50,38 +66,10 @@ private struct PhoneTabPage<Content: View>: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.large)
-        }
-    }
-}
-
-private struct TodayPlaceholder: View {
-    var body: some View {
-        List {
-            Section {
-                Text("Sessions and what needs attention will show up here.")
-                    .foregroundStyle(.secondary)
-            } header: {
-                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .textCase(nil)
+            .navigationDestination(for: UUID.self) { id in
+                PhoneItemPage(model: model, itemID: id)
             }
         }
-        .listStyle(.insetGrouped)
-    }
-}
-
-private struct SettingsPlaceholder: View {
-    var body: some View {
-        List {
-            Section {
-                Text("Deadline reminders, behind alerts and sessions will be set here.")
-                    .foregroundStyle(.secondary)
-            } footer: {
-                Text("This iPhone reads the same iCloud Drive › Cairn library as the Mac.")
-            }
-        }
-        .listStyle(.insetGrouped)
     }
 }
 
@@ -105,9 +93,6 @@ private struct NowPage: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationDestination(for: UUID.self) { id in
-                PhoneItemPage(model: model, itemID: id)
-            }
         }
     }
 

@@ -2,9 +2,10 @@ import SwiftUI
 import CairnLibrary
 import CairnModel
 import CairnQueue
+import CairnSessions
 
 /// The iPhone item page (spec-v2 §6): exact position and +1, the deadline and start-by date,
-/// and Pause / Resume / Finish / Drop, all written to the shared library.
+/// sessions, and Pause / Resume / Finish / Drop, all written to the shared library.
 struct PhoneItemPage: View {
     var model: PhoneLibraryModel
     let itemID: UUID
@@ -12,6 +13,7 @@ struct PhoneItemPage: View {
     @State private var showingLogProgress = false
     @State private var confirmingFinish = false
     @State private var confirmingDrop = false
+    @State private var sheet: PhoneSheet?
 
     var body: some View {
         if let stored = model.item(for: itemID) {
@@ -44,6 +46,10 @@ struct PhoneItemPage: View {
                 deadlineSection(item, deadline: deadline)
             }
 
+            if item.openAttempt != nil || item.deadline != nil {
+                sessionsSection(item)
+            }
+
             if let attempt = item.openAttempt {
                 Section {
                     if attempt.paused {
@@ -67,6 +73,12 @@ struct PhoneItemPage: View {
                 }
                 .presentationDetents([.medium])
             }
+        }
+        .sheet(item: $sheet) { sheet in
+            PhoneSheetContent(model: model, sheet: sheet, present: present)
+        }
+        .task(id: "\(itemID)-\(item.lastProgressLogged?.timeIntervalSince1970 ?? 0)") {
+            await model.sessions.reload(item: item, usualTimeFallback: model.usualTimeFallback)
         }
         .confirmationDialog("Finish \(item.title) today?", isPresented: $confirmingFinish, titleVisibility: .visible) {
             Button("Finish") { model.finish(itemID) }
@@ -116,9 +128,91 @@ struct PhoneItemPage: View {
             }
             let behind = DeadlineEngine.behindStatus(for: item, pace: model.pace, today: .today())
             if let prompt = behind.prompt {
-                Label(prompt.explanation, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .font(.subheadline)
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(prompt.explanation, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .font(.subheadline)
+                    HStack(spacing: 8) {
+                        Button("Add Session") { present(.addSession(itemID)) }
+                        Button("Push Deadline") { present(.pushDeadline(itemID)) }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    /// Missed and upcoming sessions from the calendar, each with its menu, and Add Session.
+    @ViewBuilder
+    private func sessionsSection(_ item: Item) -> some View {
+        let sessions = model.sessions
+        let isThisItem = sessions.trackedItemID == itemID
+        Section("Sessions") {
+            if isThisItem {
+                ForEach(sessions.missedRows) { row in
+                    HStack(spacing: 12) {
+                        sessionTime(row.session.start)
+                        Text("Missed")
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Reschedule") { present(.reschedule(row.session)) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
+                ForEach(sessions.rows) { row in
+                    HStack(spacing: 12) {
+                        sessionTime(row.session.start)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(SessionFormatting.day(row.session.start))
+                            Text(SessionFormatting.length(minutes: row.session.lengthMinutes))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        SessionMenu(model: model, session: row.session, choices: row, present: present) {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.title3)
+                        }
+                        .accessibilityLabel("Session options")
+                    }
+                }
+            }
+            if sessions.access == .full {
+                Button("Add Session", systemImage: "plus") { present(.addSession(itemID)) }
+            } else if sessions.access == .notDetermined {
+                Button("Allow Calendar Access") {
+                    Task { await sessions.requestAccess(usualTimeFallback: model.usualTimeFallback) }
+                }
+            } else {
+                Text("Cairn needs full calendar access for sessions. Turn it on in Settings › Privacy & Security › Calendars.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func sessionTime(_ date: Date) -> some View {
+        VStack(spacing: 0) {
+            Text(SessionFormatting.time(date))
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+            Text(String(SessionFormatting.weekdayAndTime(date).prefix(3)))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(width: 48)
+    }
+
+    private func present(_ next: PhoneSheet) {
+        if sheet == nil {
+            sheet = next
+        } else {
+            sheet = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                sheet = next
             }
         }
     }
