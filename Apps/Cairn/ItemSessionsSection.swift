@@ -159,7 +159,10 @@ struct ItemSessionsSection: View {
             }
             Divider()
             Button("Open in Calendar") {
-                CalendarPrivacySettings.openCalendar(at: row.session.start)
+                CalendarPrivacySettings.openCalendar(
+                    calendarItemID: row.session.calendarItemID,
+                    at: row.session.start
+                )
             }
             Divider()
             Button("Delete Session", role: .destructive) {
@@ -425,10 +428,9 @@ enum CalendarPrivacySettings {
         }
     }
 
-    /// Opens Calendar at the session's start. `calshow:` takes seconds since the reference date.
-    static func openCalendar(at date: Date) {
-        let interval = Int(date.timeIntervalSinceReferenceDate)
-        guard let url = URL(string: "calshow:\(interval)") else { return }
+    /// Opens the session's event. Without a calendar-item identifier, Calendar opens on that date.
+    static func openCalendar(calendarItemID: String?, at date: Date) {
+        guard let url = CalendarEventLink.url(calendarItemID: calendarItemID, start: date) else { return }
         NSWorkspace.shared.open(url)
     }
 }

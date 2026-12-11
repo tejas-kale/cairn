@@ -290,6 +290,33 @@ final class SessionPlannerTests: XCTestCase {
         XCTAssertEqual(remaining, [])
     }
 
+    func testOpenInCalendarUsesTheEventIdentifierWhenItIsKnown() throws {
+        let start = date(2026, 12, 12, 21, 0)
+        let event = CalendarEvent(
+            id: "event-id",
+            calendarID: "personal",
+            title: "Read: The Brothers Karamazov",
+            start: start,
+            end: start.addingTimeInterval(90 * 60),
+            url: SessionLink.url(for: UUID()),
+            calendarItemID: "ITEM-21"
+        )
+        let session = try XCTUnwrap(Session(event: event))
+        let url = CalendarEventLink.url(calendarItemID: session.calendarItemID, start: session.start)
+        XCTAssertEqual(url?.scheme, "ical")
+        XCTAssertEqual(url?.host, "ekevent")
+        XCTAssertEqual(url?.path, "/ITEM-21")
+    }
+
+    func testOpenInCalendarFallsBackToTheDateWithoutAnIdentifier() {
+        let start = date(2026, 12, 12, 21, 0)
+        let interval = Int(start.timeIntervalSinceReferenceDate)
+        let missing = CalendarEventLink.url(calendarItemID: nil, start: start)
+        let blank = CalendarEventLink.url(calendarItemID: "  ", start: start)
+        XCTAssertEqual(missing?.absoluteString, "calshow:\(interval)")
+        XCTAssertEqual(blank?.absoluteString, "calshow:\(interval)")
+    }
+
     // MARK: - Fixtures
 
     private func clock(_ hour: Int, _ minute: Int) -> ClockTime {

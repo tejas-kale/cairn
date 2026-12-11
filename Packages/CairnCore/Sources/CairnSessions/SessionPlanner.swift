@@ -84,6 +84,9 @@ public struct Session: Identifiable, Hashable, Sendable {
     public var start: Date
     public var end: Date
     public var calendarID: String
+    /// EventKit's `calendarItemIdentifier`, used by Open in Calendar. Nil when the
+    /// event was not read from EventKit.
+    public var calendarItemID: String?
 
     public var length: TimeInterval { end.timeIntervalSince(start) }
 
@@ -91,13 +94,22 @@ public struct Session: Identifiable, Hashable, Sendable {
         max(1, Int((length / 60).rounded()))
     }
 
-    public init(id: String, itemID: UUID, title: String, start: Date, end: Date, calendarID: String) {
+    public init(
+        id: String,
+        itemID: UUID,
+        title: String,
+        start: Date,
+        end: Date,
+        calendarID: String,
+        calendarItemID: String? = nil
+    ) {
         self.id = id
         self.itemID = itemID
         self.title = title
         self.start = start
         self.end = end
         self.calendarID = calendarID
+        self.calendarItemID = calendarItemID
     }
 
     public init?(event: CalendarEvent) {
@@ -108,7 +120,8 @@ public struct Session: Identifiable, Hashable, Sendable {
             title: event.title,
             start: event.start,
             end: event.end,
-            calendarID: event.calendarID
+            calendarID: event.calendarID,
+            calendarItemID: event.calendarItemID
         )
     }
 }

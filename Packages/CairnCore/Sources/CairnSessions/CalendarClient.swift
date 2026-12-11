@@ -55,6 +55,9 @@ public struct CalendarEvent: Identifiable, Hashable, Sendable {
     public var start: Date
     public var end: Date
     public var url: URL?
+    /// EventKit's `calendarItemIdentifier`, when this event was read from EventKit.
+    /// Calendar.app opens that event with `ical://ekevent/<calendarItemIdentifier>`.
+    public var calendarItemID: String?
 
     public init(
         id: String,
@@ -62,7 +65,8 @@ public struct CalendarEvent: Identifiable, Hashable, Sendable {
         title: String,
         start: Date,
         end: Date,
-        url: URL?
+        url: URL?,
+        calendarItemID: String? = nil
     ) {
         self.id = id
         self.calendarID = calendarID
@@ -70,6 +74,26 @@ public struct CalendarEvent: Identifiable, Hashable, Sendable {
         self.start = start
         self.end = end
         self.url = url
+        self.calendarItemID = calendarItemID
+    }
+}
+
+/// Opens a booked session in Calendar. The event URL needs EventKit's calendar-item
+/// identifier; without one, Calendar opens on the session's date.
+public enum CalendarEventLink {
+    public static func url(calendarItemID: String?, start: Date) -> URL? {
+        let identifier = calendarItemID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !identifier.isEmpty {
+            var components = URLComponents()
+            components.scheme = "ical"
+            components.host = "ekevent"
+            components.path = "/" + identifier
+            if let url = components.url, url.host == "ekevent" {
+                return url
+            }
+        }
+        let interval = Int(start.timeIntervalSinceReferenceDate)
+        return URL(string: "calshow:\(interval)")
     }
 }
 
