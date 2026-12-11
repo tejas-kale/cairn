@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CairnLibrary
 import CairnModel
 import CairnSessions
 
