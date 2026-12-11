@@ -53,19 +53,19 @@ public struct SystemUbiquityContainer: UbiquityContainerResolving {
 }
 
 /// How the iPhone opens the shared library. Unlike `LibraryFolderStore.resolve()`, a signed-in
-/// account whose container is not ready yet stays on `.downloading` instead of a second local library.
+/// account whose container is not ready yet is `.downloading`: the v1 local library is shown, and the
+/// phone keeps trying until iCloud Drive › Cairn can be opened.
 public enum LibraryAvailability: Equatable, Sendable {
     /// `Documents/` inside iCloud Drive › Cairn.
     case iCloud(URL)
     /// iCloud Drive is off. The URL is the local fallback folder.
     case unavailable(URL)
-    /// Signed into iCloud, but the Cairn container is still downloading.
-    case downloading
+    /// Signed into iCloud, but the Cairn container is still downloading. The URL is the local fallback.
+    case downloading(URL)
 
-    public var libraryURL: URL? {
+    public var libraryURL: URL {
         switch self {
-        case .iCloud(let url), .unavailable(let url): url
-        case .downloading: nil
+        case .iCloud(let url), .unavailable(let url), .downloading(let url): url
         }
     }
 
@@ -74,10 +74,8 @@ public enum LibraryAvailability: Equatable, Sendable {
         switch self {
         case .iCloud:
             nil
-        case .unavailable:
+        case .unavailable, .downloading:
             "iCloud Drive is unavailable. Cairn is using a local library folder on this \(device)."
-        case .downloading:
-            "iCloud Drive › Cairn is still downloading."
         }
     }
 }
@@ -146,7 +144,7 @@ public final class LibraryFolderStore: @unchecked Sendable {
     }
 
     /// Resolves the shared library for the iPhone. A signed-in account with no container yet reports
-    /// `.downloading` and does not create the local fallback, so the phone does not open a different library.
+    /// `.downloading` and opens the local fallback, the same library the v1 banner describes.
     public func resolveAvailability() -> LibraryAvailability {
         if container == nil, let existing = location {
             return .unavailable(existing.url)
@@ -165,7 +163,9 @@ public final class LibraryFolderStore: @unchecked Sendable {
             }
         }
         if container?.isSignedIntoICloud == true {
-            return .downloading
+            let local = ensureLocal(fm)
+            remember(.local(local))
+            return .downloading(local)
         }
         let local = ensureLocal(fm)
         remember(.local(local))

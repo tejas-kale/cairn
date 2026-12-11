@@ -144,7 +144,7 @@ final class LibraryFolderStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: fallback.path))
     }
 
-    func testSharedLibraryWaitsWhenICloudIsSignedInButTheContainerIsStillDownloading() throws {
+    func testSharedLibraryUsesTheV1BannerAndLocalFolderWhileTheContainerIsStillDownloading() throws {
         let temp = try makeTempDir()
         let fallback = temp.appendingPathComponent("ApplicationSupport/Cairn/Library", isDirectory: true)
         let store = LibraryFolderStore(
@@ -154,9 +154,12 @@ final class LibraryFolderStoreTests: XCTestCase {
 
         let availability = store.resolveAvailability()
 
-        XCTAssertEqual(availability, .downloading)
-        XCTAssertNil(availability.libraryURL)
-        XCTAssertEqual(availability.statusBanner(on: "iPhone"), "iCloud Drive › Cairn is still downloading.")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: fallback.path))
+        XCTAssertEqual(availability, .downloading(fallback))
+        XCTAssertEqual(availability.libraryURL, fallback)
+        XCTAssertEqual(
+            availability.statusBanner(on: "iPhone"),
+            "iCloud Drive is unavailable. Cairn is using a local library folder on this iPhone."
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fallback.path))
     }
 }

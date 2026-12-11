@@ -75,7 +75,7 @@ private struct SettingsPlaceholder: View {
     var body: some View {
         List {
             Section {
-                Text("Deadline reminders, behind alerts and reading sessions will be set here.")
+                Text("Deadline reminders, behind alerts and sessions will be set here.")
                     .foregroundStyle(.secondary)
             } footer: {
                 Text("This iPhone reads the same iCloud Drive › Cairn library as the Mac.")
@@ -98,7 +98,7 @@ private struct NowPage: View {
         } else {
             List {
                 if !model.inProgressRows.isEmpty {
-                    nowSection("In Progress", rows: model.inProgressRows)
+                    nowSection("In progress", rows: model.inProgressRows)
                 }
                 if !model.pausedRows.isEmpty {
                     nowSection("Paused", rows: model.pausedRows)
@@ -208,13 +208,8 @@ private struct PhoneLibraryBanners: View {
         VStack(spacing: 0) {
             if let availability = model.availability, let text = availability.statusBanner(on: "iPhone") {
                 HStack(spacing: 8) {
-                    if availability == .downloading {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(systemName: "icloud.slash")
-                            .foregroundStyle(.secondary)
-                    }
+                    Image(systemName: "icloud.slash")
+                        .foregroundStyle(.secondary)
                     Text(text)
                         .font(.callout)
                         .foregroundStyle(.secondary)

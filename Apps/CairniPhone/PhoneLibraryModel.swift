@@ -86,12 +86,11 @@ final class PhoneLibraryModel {
             guard generation == self.generation, !Task.isCancelled else { return }
             self.availability = availability
             switch availability {
-            case .downloading:
-                phase = .opening
-                errorMessage = nil
-                snapshot = LibrarySnapshot(items: [], queueOrder: [], config: .default)
-                libraryStore = nil
-                stopWatcher()
+            case .downloading(let url):
+                if libraryStore?.root != url {
+                    await load(url, location: .local(url), generation: generation)
+                }
+                guard generation == self.generation, !Task.isCancelled else { return }
                 try? await Task.sleep(for: .seconds(2))
             case .iCloud(let url):
                 await load(url, location: .iCloud(url), generation: generation)
