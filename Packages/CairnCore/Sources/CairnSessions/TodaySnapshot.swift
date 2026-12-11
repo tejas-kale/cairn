@@ -54,6 +54,16 @@ public struct TodaySnapshot: Equatable, Sendable {
     public var rows: [TodayRow]
     public var startSoon: [TodayStartSoon]
 
+    public init(nextSession: Session?, laterSessions: [Session], rows: [TodayRow], startSoon: [TodayStartSoon]) {
+        self.nextSession = nextSession
+        self.laterSessions = laterSessions
+        self.rows = rows
+        self.startSoon = startSoon
+    }
+
+    /// Nothing to show yet, before the library opens.
+    public static let empty = TodaySnapshot(nextSession: nil, laterSessions: [], rows: [], startSoon: [])
+
     /// Rows that are behind or have a missed session. Drives the menu bar dot and the iPhone badge.
     public var attentionCount: Int {
         rows.filter { $0.status != nil }.count

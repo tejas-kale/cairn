@@ -118,7 +118,7 @@ final class AppModel {
     static let showTodayInMenuBarKey = "showTodayInMenuBar"
 
     /// The menu bar Today view (spec-v2 §5), rebuilt when the library or the calendar changes.
-    private(set) var today = TodaySnapshot(nextSession: nil, laterSessions: [], rows: [], startSoon: [])
+    private(set) var today = TodaySnapshot.empty
     private var todayTask: Task<Void, Never>?
 
     /// Whether Cairn opens at login and shows Today in the menu bar.
