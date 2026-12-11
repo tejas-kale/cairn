@@ -4,6 +4,7 @@ import CairnLibrary
 import CairnModel
 import CairnImport
 import CairnNotifications
+import CairnSessions
 
 struct SettingsView: View {
     let model: AppModel
@@ -75,6 +76,44 @@ struct SettingsView: View {
         )
     }
 
+    private var sessions: SessionsModel { model.sessions }
+
+    private var sessionFallback: ClockTime {
+        sessions.usualTimeFallback(in: model.snapshot.config)
+    }
+
+    private var displayedUsualTime: UsualTime {
+        if sessions.usualTime.isLearned {
+            return sessions.usualTime
+        }
+        return UsualTime(time: sessionFallback, isLearned: false)
+    }
+
+    private var usualTimeLabel: String {
+        if displayedUsualTime.isLearned {
+            return "\(displayedUsualTime.time.display), learned from your sessions"
+        }
+        return displayedUsualTime.time.display
+    }
+
+    private var sessionLengthOptions: [Int] {
+        SessionSettings.lengthOptions(including: model.snapshot.config.sessions.defaultLengthMinutes)
+    }
+
+    private var lengthSelection: Binding<Int> {
+        Binding(
+            get: { model.snapshot.config.sessions.defaultLengthMinutes },
+            set: { model.updateSessionLength(minutes: $0) }
+        )
+    }
+
+    private var calendarSelection: Binding<String> {
+        Binding(
+            get: { sessions.selectedCalendarID ?? "" },
+            set: { sessions.selectCalendar(id: $0) }
+        )
+    }
+
     var body: some View {
         Form {
             Section {
@@ -125,6 +164,64 @@ struct SettingsView: View {
                 Text("Deadline Reminders")
             } footer: {
                 Text("Sends one local Mac notification on each queued item's start-by date. Nothing else notifies.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                if sessions.isResolvingAccess && sessions.access != .full {
+                    LabeledContent("Calendar") {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                } else if sessions.access == .denied {
+                    LabeledContent("Calendar") {
+                        Button("Open System Settings") {
+                            CalendarPrivacySettings.open()
+                        }
+                    }
+                } else if sessions.access != .full {
+                    LabeledContent("Calendar") {
+                        Button("Allow Calendar Access") {
+                            Task { await sessions.requestAccess(usualTimeFallback: sessionFallback) }
+                        }
+                        .disabled(model.phase == .opening)
+                    }
+                } else if sessions.writableCalendars.isEmpty {
+                    LabeledContent("Calendar") {
+                        Text("No calendars")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Picker("Calendar", selection: calendarSelection) {
+                        ForEach(sessions.writableCalendars) { calendar in
+                            HStack(spacing: 6) {
+                                CalendarDot(color: calendar.color)
+                                Text(calendar.title)
+                            }
+                            .tag(calendar.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(model.phase == .opening)
+                }
+
+                Picker("Default length", selection: lengthSelection) {
+                    ForEach(sessionLengthOptions, id: \.self) { minutes in
+                        Text(SessionFormatting.length(minutes: minutes)).tag(minutes)
+                    }
+                }
+                .pickerStyle(.menu)
+                .disabled(model.phase == .opening)
+
+                LabeledContent("Usual time") {
+                    Text(usualTimeLabel)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Reading Sessions")
+            } footer: {
+                Text("Sessions are ordinary events in this calendar, linked back to the item. Cairn reads your calendars on this Mac to find a free evening and warn about clashes; nothing leaves the device.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -321,6 +418,9 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             loadSiteLists(model.snapshot.config.siteLists)
+        }
+        .task {
+            await model.sessions.prepare(usualTimeFallback: sessionFallback)
         }
         .onChange(of: model.snapshot.config.siteLists) { _, updated in
             if !isSiteListsDirty {

@@ -14,6 +14,8 @@
 	<key>NSPrincipalClass</key><string>NSApplication</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Cairn books sessions in your calendar, finds a free evening, and warns when a time clashes. Calendar data stays on this Mac.</string>
 	<key>CairnAppGroup</key><string>$(TeamIdentifierPrefix)dev.cairn</string>
 	<key>TMDBAPIKey</key><string>$(TMDB_API_KEY)</string>
 	<key>CFBundleURLTypes</key>

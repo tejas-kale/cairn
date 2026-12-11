@@ -103,6 +103,7 @@ final class AppModel {
     private var reloadTask: Task<Void, Never>?
     private var pendingSharedURLs: [URL] = []
     private let deadlineScheduler: DeadlineReminderScheduler
+    let sessions = SessionsModel()
     private var pendingOpenItemID: UUID?
 
     var location: LibraryLocation? {
@@ -1095,6 +1096,18 @@ final class AppModel {
         }
         errorMessage = nil
         reconcileDeadlineReminders()
+    }
+
+    func updateSessionLength(minutes: Int) {
+        guard minutes > 0 else { return }
+        guard let libraryStore = openLibraryStore() else { return }
+        guard minutes != snapshot.config.sessions.defaultLengthMinutes else { return }
+        guard saveConfig(in: libraryStore, failureMessage: "Could not save session settings", {
+            $0.sessions.defaultLengthMinutes = minutes
+        }) else {
+            return
+        }
+        errorMessage = nil
     }
 
     func queueAgain(for stored: StoredItem, placement: QueuePlacement) {
