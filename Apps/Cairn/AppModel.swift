@@ -105,6 +105,20 @@ final class AppModel {
     private let deadlineScheduler: DeadlineReminderScheduler
     let sessions = SessionsModel()
     private var pendingOpenItemID: UUID?
+    private var pendingPushDeadlineItemIDs: [UUID] = []
+    private let devicePreferences: UserDefaults
+
+    /// Device preference key for "Also notify on this Mac" (spec-v2 §8). Off by default: the iPhone sends.
+    static let alsoNotifyOnThisMacKey = "alsoNotifyOnThisMac"
+
+    /// Whether this Mac sends Cairn's notifications as well as the iPhone (spec-v2 §3).
+    var alsoNotifyOnThisMac: Bool {
+        didSet {
+            guard alsoNotifyOnThisMac != oldValue else { return }
+            devicePreferences.set(alsoNotifyOnThisMac, forKey: Self.alsoNotifyOnThisMacKey)
+            reconcileDeadlineReminders()
+        }
+    }
 
     var location: LibraryLocation? {
         if case .ready(let loc) = phase { loc } else { nil }
@@ -179,8 +193,15 @@ final class AppModel {
         snapshot.items.first { $0.id == id }
     }
 
-    init(deadlineScheduler: DeadlineReminderScheduler = DeadlineReminderScheduler()) {
+    init(
+        deadlineScheduler: DeadlineReminderScheduler = DeadlineReminderScheduler(
+            behindAlertState: UserDefaultsBehindAlertStateStore()
+        ),
+        devicePreferences: UserDefaults = .standard
+    ) {
         self.deadlineScheduler = deadlineScheduler
+        self.devicePreferences = devicePreferences
+        self.alsoNotifyOnThisMac = devicePreferences.bool(forKey: Self.alsoNotifyOnThisMacKey)
 
         let limiter = RateLimiter()
         self.rateLimiter = limiter
@@ -326,14 +347,46 @@ final class AppModel {
         let items = snapshot.items.map(\.item)
         let pace = snapshot.config.pace
         let settings = snapshot.config.deadlineReminders
+        let behindAlerts = snapshot.config.behindAlerts
+        // The iPhone sends Cairn's notifications; this Mac sends them only when the owner asks (spec-v2 §3).
+        let deviceSends = alsoNotifyOnThisMac
         let scheduler = deadlineScheduler
         Task {
             _ = try? await scheduler.reconcile(
                 items: items,
                 pace: pace,
-                settings: settings
+                settings: settings,
+                behindAlerts: behindAlerts,
+                deviceSends: deviceSends
             )
         }
+    }
+
+    /// Behind alert › Push Deadline: moves the deadline to the projected finish + 3 days (spec-v2 §3),
+    /// without opening a window. Waits for the library if it is still opening.
+    func pushDeadlineFromBehindAlert(itemID: UUID, today: CalendarDate = .today()) {
+        guard phase != .opening, libraryStore != nil else {
+            pendingPushDeadlineItemIDs.append(itemID)
+            return
+        }
+        guard let stored = item(for: itemID), let deadline = stored.item.deadline else { return }
+        let status = DeadlineEngine.behindStatus(for: stored.item, pace: snapshot.config.pace, today: today)
+        guard status.state != .none else { return }
+        setDeadline(date: status.pushToDate, note: deadline.note, for: stored)
+    }
+
+    func updateBehindAlerts(_ enabled: Bool) {
+        guard let libraryStore = openLibraryStore() else { return }
+        guard enabled != snapshot.config.behindAlerts else { return }
+        guard saveConfig(
+            in: libraryStore,
+            failureMessage: "Could not save behind alert settings",
+            { $0.behindAlerts = enabled }
+        ) else {
+            return
+        }
+        errorMessage = nil
+        reconcileDeadlineReminders()
     }
 
     func openLibrary() {
@@ -373,6 +426,11 @@ final class AppModel {
                 if let pendingID = pendingOpenItemID {
                     pendingOpenItemID = nil
                     openItem(id: pendingID)
+                }
+                let pendingPushes = pendingPushDeadlineItemIDs
+                pendingPushDeadlineItemIDs = []
+                for itemID in pendingPushes {
+                    pushDeadlineFromBehindAlert(itemID: itemID)
                 }
                 Task { @MainActor [weak self] in
                     await self?.refreshStaleTMDBItems()

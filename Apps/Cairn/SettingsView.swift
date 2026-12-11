@@ -28,6 +28,20 @@ struct SettingsView: View {
         )
     }
 
+    private var behindAlertsBinding: Binding<Bool> {
+        Binding(
+            get: { model.snapshot.config.behindAlerts },
+            set: { model.updateBehindAlerts($0) }
+        )
+    }
+
+    private var alsoNotifyOnThisMacBinding: Binding<Bool> {
+        Binding(
+            get: { model.alsoNotifyOnThisMac },
+            set: { model.alsoNotifyOnThisMac = $0 }
+        )
+    }
+
     private var deadlineReminderTimeBinding: Binding<Date> {
         Binding(
             get: {
@@ -154,18 +168,27 @@ struct SettingsView: View {
                 Toggle("Deadline reminders", isOn: deadlineRemindersEnabledBinding)
                     .disabled(model.phase == .opening)
 
+                Toggle("Behind alerts", isOn: behindAlertsBinding)
+                    .disabled(model.phase == .opening)
+
+                Toggle("Also notify on this Mac", isOn: alsoNotifyOnThisMacBinding)
+
                 DatePicker(
                     "Reminder time",
                     selection: deadlineReminderTimeBinding,
                     displayedComponents: .hourAndMinute
                 )
-                .disabled(model.phase == .opening || !deadlineReminders.enabled)
+                .disabled(model.phase == .opening || (!deadlineReminders.enabled && !model.snapshot.config.behindAlerts))
             } header: {
-                Text("Deadline Reminders")
+                Text("Notifications")
             } footer: {
-                Text("Sends one local Mac notification on each queued item's start-by date. Nothing else notifies.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(
+                    "Your iPhone sends Cairn’s notifications. Turn on “Also notify on this Mac” to get them here as well. "
+                        + "Behind alerts fire once when a deadline item eats into its slack, "
+                        + "and again only if it would miss the deadline."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
             Section {

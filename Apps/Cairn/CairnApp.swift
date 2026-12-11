@@ -10,11 +10,21 @@ struct CairnApp: App {
         NotificationDelegate.shared.configure()
     }
 
+    /// Push Deadline from a behind alert changes the library without opening the item.
+    /// A push that arrives earlier waits in the delegate, and one before the library opens waits in the model.
+    private func connectBehindAlertActions() {
+        let model = model
+        NotificationDelegate.shared.setPushDeadlineHandler { itemID in
+            model.pushDeadlineFromBehindAlert(itemID: itemID)
+        }
+    }
+
     var body: some Scene {
         Window("Cairn", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 760, minHeight: 500)
                 .onAppear {
+                    connectBehindAlertActions()
                     NotificationDelegate.shared.setOpenItemHandler { itemID in
                         openWindow(id: "main")
                         NSApp.activate(ignoringOtherApps: true)
