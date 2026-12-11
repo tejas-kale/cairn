@@ -1,4 +1,5 @@
 import Foundation
+import CairnModel
 
 public protocol ConflictVersionRepresentable {
     var url: URL { get }
@@ -39,8 +40,12 @@ public struct SystemFileVersionProvider: FileVersionProviding {
     }
 }
 
-/// Resolves iCloud file conflicts: newer `modificationDate` wins as current, and older versions are kept as
-/// `<stem> (conflict YYYY-MM-DD HH-mm-ss).md` in the same folder before removing the conflict versions.
+/// Resolves iCloud file conflicts without asking the owner (spec-v2 §7).
+///
+/// When every version is an item file for the same item, the versions are merged in place with `ItemMerger`:
+/// the furthest progress wins, other field edits are combined, and the newest edit wins on a true clash.
+/// Any other file falls back to "newest `modificationDate` wins", keeping the older versions as
+/// `<stem> (conflict YYYY-MM-DD HH-mm-ss).md` in the same folder. Either way the conflict versions are removed.
 public enum ConflictResolver {
     public struct Outcome: Equatable, Sendable {
         public var versionsResolved: Int = 0
@@ -65,6 +70,19 @@ public enum ConflictResolver {
         guard !versions.isEmpty else { return Outcome() }
 
         let currentDate = versionProvider.currentModificationDate(at: url) ?? Date.distantPast
+
+        if let merged = mergedItem(url, currentDate: currentDate, versions: versions) {
+            let currentText = try CoordinatedFile.readString(url)
+            let mergedText = FrontmatterCodec.encode(merged)
+            var outcome = Outcome(versionsResolved: versions.count)
+            if mergedText != currentText {
+                try CoordinatedFile.write(mergedText, to: url)
+                outcome.replacedCurrent = true
+            }
+            try markResolved(url, versions: versions, versionProvider: versionProvider)
+            return outcome
+        }
+
         let winnerIndex = versions.indices.max { lhs, rhs in
             (versions[lhs].modificationDate ?? Date.distantPast) < (versions[rhs].modificationDate ?? Date.distantPast)
         }
@@ -99,14 +117,44 @@ public enum ConflictResolver {
             }
         }
 
+        try markResolved(url, versions: versions, versionProvider: versionProvider)
+        return outcome
+    }
+
+    /// The merged item when the current file and every conflict version decode as the same item; otherwise nil.
+    private static func mergedItem(
+        _ url: URL,
+        currentDate: Date,
+        versions: [ConflictVersionRepresentable]
+    ) -> ItemDocument? {
+        guard let currentText = try? CoordinatedFile.readString(url),
+              let current = try? FrontmatterCodec.decode(currentText) else {
+            return nil
+        }
+        var all = [ItemVersion(document: current, modificationDate: currentDate)]
+        for version in versions {
+            guard let data = try? Data(contentsOf: version.url),
+                  let text = String(data: data, encoding: .utf8),
+                  let doc = try? FrontmatterCodec.decode(text),
+                  doc.item.id == current.item.id else {
+                return nil
+            }
+            all.append(ItemVersion(document: doc, modificationDate: version.modificationDate ?? .distantPast))
+        }
+        return ItemMerger.merge(all)
+    }
+
+    private static func markResolved(
+        _ url: URL,
+        versions: [ConflictVersionRepresentable],
+        versionProvider: FileVersionProviding
+    ) throws {
         try CoordinatedFile.coordinateWriting(url) { u in
             for version in versions {
                 version.markResolved()
             }
             try versionProvider.removeOtherVersions(at: u)
         }
-
-        return outcome
     }
 
     private static func saveConflictVersion(
