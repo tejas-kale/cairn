@@ -371,4 +371,399 @@ final class DeadlineEngineTests: XCTestCase {
         XCTAssertEqual(rankedAfterClear.map(\.element.id), originalOrder)
         XCTAssertEqual(rankedAfterClear.map(\.rank), [1, 2, 3])
     }
+
+    // MARK: - Behind
+
+    private let examplePace = PaceSettings(pagesPerDay: 30, episodesPerDay: 1, lessonsPerTwoDays: 1)
+
+
+    private func assertStanding(
+        _ state: BehindStatus.State,
+        _ expected: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let actual: String
+        switch state {
+        case .none: actual = "none"
+        case .behind: actual = "behind"
+        case .willMiss: actual = "will miss"
+        }
+        XCTAssertEqual(actual, expected, file: file, line: line)
+    }
+
+    /// Page 312 of 796, the worked example. A deadline is stored with a book-club note.
+    private func karamazov(
+        deadline: CalendarDate?,
+        page: Int = 312,
+        queued: Bool = false,
+        paused: Bool = false,
+        outcome: AttemptOutcome? = nil
+    ) -> Item {
+        makeItem(
+            type: .book,
+            title: "The Brothers Karamazov",
+            length: ItemLength(value: 796, unit: .pages),
+            queued: queued,
+            deadline: deadline.map { Deadline(date: $0, note: "book club") },
+            attempts: [
+                Attempt(
+                    start: .day(date(2026, 12, 1)),
+                    end: outcome == nil ? nil : .day(date(2026, 12, 10)),
+                    outcome: outcome,
+                    paused: paused,
+                    progress: .page(page)
+                )
+            ]
+        )
+    }
+
+    func testWorkedExamplePage312IsBehindWithFinishAndPushDates() {
+        let book = karamazov(deadline: date(2026, 12, 30))
+        let status = DeadlineEngine.behindStatus(
+            for: book,
+            pace: examplePace,
+            today: date(2026, 12, 11),
+            calendar: utcCalendar
+        )
+
+        assertStanding(status.state, "behind")
+        XCTAssertEqual(status.finishDate, date(2026, 12, 28))
+        XCTAssertEqual(status.pushToDate, date(2026, 12, 31))
+        XCTAssertEqual(
+            status.prompt?.explanation,
+            "At 30 pages a day you'd finish 28 Dec, inside the 3 days' slack before 30 Dec (book club)."
+        )
+        XCTAssertEqual(status.prompt?.pushTitle, "Push deadline to 31 Dec?")
+        XCTAssertEqual(
+            status.prompt?.pushReason,
+            "At 30 pages a day you'd finish 28 Dec. 31 Dec keeps your 3 days' slack."
+        )
+
+        // The same pages on 1 Dec still finish inside the slack. Today is an input.
+        let earlier = DeadlineEngine.behindStatus(
+            for: book,
+            pace: examplePace,
+            today: date(2026, 12, 1),
+            calendar: utcCalendar
+        )
+        assertStanding(earlier.state, "none")
+        XCTAssertEqual(earlier.finishDate, date(2026, 12, 18))
+        XCTAssertEqual(earlier.pushToDate, date(2026, 12, 21))
+        XCTAssertNil(earlier.prompt)
+    }
+
+    func testBehindBoundariesAtSlackEndAndAtTheDeadline() {
+        // 484 pages at 30 a day is 17 days. From 11 Dec the finish is 28 Dec.
+
+        // Finish lands on deadline − 3 days (deadline 31 Dec): still on time.
+        let onSlackEnd = DeadlineEngine.behindStatus(
+            for: karamazov(deadline: date(2026, 12, 31)),
+            pace: examplePace,
+            today: date(2026, 12, 11),
+            calendar: utcCalendar
+        )
+        assertStanding(onSlackEnd.state, "none")
+        XCTAssertEqual(onSlackEnd.finishDate, date(2026, 12, 28))
+        XCTAssertEqual(onSlackEnd.pushToDate, date(2026, 12, 31))
+        XCTAssertNil(onSlackEnd.prompt)
+
+        // Finish lands on the deadline itself: behind, not will miss.
+        let onDeadline = DeadlineEngine.behindStatus(
+            for: karamazov(deadline: date(2026, 12, 28)),
+            pace: examplePace,
+            today: date(2026, 12, 11),
+            calendar: utcCalendar
+        )
+        assertStanding(onDeadline.state, "behind")
+        XCTAssertEqual(onDeadline.finishDate, date(2026, 12, 28))
+        XCTAssertEqual(onDeadline.pushToDate, date(2026, 12, 31))
+        XCTAssertEqual(
+            onDeadline.prompt?.explanation,
+            "At 30 pages a day you'd finish 28 Dec, inside the 3 days' slack before 28 Dec (book club)."
+        )
+
+        // Finish the day after the deadline: will miss.
+        let pastDeadline = DeadlineEngine.behindStatus(
+            for: karamazov(deadline: date(2026, 12, 27)),
+            pace: examplePace,
+            today: date(2026, 12, 11),
+            calendar: utcCalendar
+        )
+        assertStanding(pastDeadline.state, "will miss")
+        XCTAssertEqual(pastDeadline.finishDate, date(2026, 12, 28))
+        XCTAssertEqual(pastDeadline.pushToDate, date(2026, 12, 31))
+        XCTAssertEqual(
+            pastDeadline.prompt?.explanation,
+            "At 30 pages a day you'd finish 28 Dec, after your 27 Dec deadline (book club)."
+        )
+        XCTAssertEqual(pastDeadline.prompt?.pushTitle, "Push deadline to 31 Dec?")
+        XCTAssertEqual(
+            pastDeadline.prompt?.pushReason,
+            "At 30 pages a day you'd finish 28 Dec. 31 Dec keeps your 3 days' slack."
+        )
+    }
+
+    func testOnlyInProgressItemsWithADeadlineCanBeBehind() {
+        let today = date(2026, 12, 11)
+        let deadline = date(2026, 12, 30)
+
+        let noDeadline = DeadlineEngine.behindStatus(
+            for: karamazov(deadline: nil),
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(noDeadline.state, "none")
+        XCTAssertEqual(noDeadline.finishDate, date(2026, 12, 28))
+        XCTAssertEqual(noDeadline.pushToDate, date(2026, 12, 31))
+        XCTAssertNil(noDeadline.prompt)
+
+        let queued = karamazov(deadline: deadline, queued: true)
+        XCTAssertEqual(queued.status, .queued)
+        assertStanding(
+            DeadlineEngine.behindStatus(for: queued, pace: examplePace, today: today, calendar: utcCalendar).state,
+            "none"
+        )
+
+        let paused = karamazov(deadline: deadline, paused: true)
+        XCTAssertEqual(paused.status, .paused)
+        let pausedStatus = DeadlineEngine.behindStatus(
+            for: paused,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(pausedStatus.state, "none")
+        XCTAssertEqual(pausedStatus.finishDate, date(2026, 12, 28))
+        XCTAssertNil(pausedStatus.prompt)
+
+        let done = karamazov(deadline: deadline, outcome: .finished)
+        XCTAssertEqual(done.status, .done)
+        assertStanding(
+            DeadlineEngine.behindStatus(for: done, pace: examplePace, today: today, calendar: utcCalendar).state,
+            "none"
+        )
+
+        let dropped = karamazov(deadline: deadline, outcome: .dropped)
+        XCTAssertEqual(dropped.status, .dropped)
+        assertStanding(
+            DeadlineEngine.behindStatus(for: dropped, pace: examplePace, today: today, calendar: utcCalendar).state,
+            "none"
+        )
+    }
+
+    func testLoggingADaysPaceClearsBehindWhenFinishReturnsInsideSlack() throws {
+        let today = date(2026, 12, 11)
+        var book = karamazov(deadline: date(2026, 12, 30))
+        assertStanding(
+            DeadlineEngine.behindStatus(for: book, pace: examplePace, today: today, calendar: utcCalendar).state,
+            "behind"
+        )
+
+        // 483 pages left is still 17 days, so the book stays behind.
+        try book.logProgress(.page(313))
+        let stillBehind = DeadlineEngine.behindStatus(
+            for: book,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(stillBehind.state, "behind")
+        XCTAssertEqual(stillBehind.finishDate, date(2026, 12, 28))
+        XCTAssertNotNil(stillBehind.prompt)
+
+        // +30 pages from 312 leaves 454. ceil(454 / 30) = 16 days, finish 27 Dec,
+        // which is the deadline minus 3 days.
+        try book.logProgress(.page(342))
+        let cleared = DeadlineEngine.behindStatus(
+            for: book,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(cleared.state, "none")
+        XCTAssertEqual(cleared.finishDate, date(2026, 12, 27))
+        XCTAssertEqual(cleared.pushToDate, date(2026, 12, 30))
+        XCTAssertNil(cleared.prompt)
+    }
+
+    func testPushingDeadlineToFinishPlusThreeDaysClearsBehindAndMovesStartBy() {
+        let today = date(2026, 12, 11)
+        var book = karamazov(deadline: date(2026, 12, 30))
+        let before = DeadlineEngine.behindStatus(
+            for: book,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        XCTAssertEqual(before.pushToDate, date(2026, 12, 31))
+
+        DeadlineEngine.updateDeadline(&book, to: before.pushToDate)
+        XCTAssertEqual(book.deadline, Deadline(date: date(2026, 12, 31), note: "book club"))
+
+        let after = DeadlineEngine.behindStatus(
+            for: book,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(after.state, "none")
+        XCTAssertNil(after.prompt)
+
+        // 17 days at pace + 3 days' slack before 31 Dec is 11 Dec, the new start-by.
+        XCTAssertEqual(
+            DeadlineEngine.startByDate(for: book, pace: examplePace, calendar: utcCalendar),
+            date(2026, 12, 11)
+        )
+    }
+
+    func testSeriesPodcastCourseFilmAndAlbumUseTheirOwnPace() {
+        let today = date(2026, 12, 11)
+
+        // 6 episodes at 1 a day finish 17 Dec. Deadline 18 Dec is inside the slack.
+        let series = makeItem(
+            type: .series,
+            title: "Andor",
+            length: ItemLength(value: 8, unit: .episodes),
+            deadline: Deadline(date: date(2026, 12, 18)),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)), progress: .episodes(2))]
+        )
+        let seriesStatus = DeadlineEngine.behindStatus(
+            for: series,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(seriesStatus.state, "behind")
+        XCTAssertEqual(seriesStatus.finishDate, date(2026, 12, 17))
+        XCTAssertEqual(seriesStatus.pushToDate, date(2026, 12, 20))
+        XCTAssertEqual(
+            seriesStatus.prompt?.explanation,
+            "At 1 episode a day you'd finish 17 Dec, inside the 3 days' slack before 18 Dec."
+        )
+
+        let podcast = makeItem(
+            type: .podcast,
+            title: "Serial",
+            length: ItemLength(value: 8, unit: .episodes),
+            deadline: Deadline(date: date(2026, 12, 18)),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)), progress: .episodes(2))]
+        )
+        XCTAssertEqual(
+            DeadlineEngine.behindStatus(for: podcast, pace: examplePace, today: today, calendar: utcCalendar),
+            seriesStatus
+        )
+
+        // 6 lessons at 1 every 2 days is 12 days, finish 23 Dec, on the deadline: behind.
+        let course = makeItem(
+            type: .course,
+            title: "SwiftUI",
+            length: ItemLength(value: 10, unit: .lessons),
+            deadline: Deadline(date: date(2026, 12, 23)),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)), progress: .lessons(4))]
+        )
+        let courseStatus = DeadlineEngine.behindStatus(
+            for: course,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(courseStatus.state, "behind")
+        XCTAssertEqual(courseStatus.finishDate, date(2026, 12, 23))
+        XCTAssertEqual(courseStatus.pushToDate, date(2026, 12, 26))
+        XCTAssertEqual(
+            courseStatus.prompt?.explanation,
+            "At 1 lesson every 2 days you'd finish 23 Dec, inside the 3 days' slack before 23 Dec."
+        )
+
+        // A film takes one day, so from 11 Dec it finishes 12 Dec.
+        let film = makeItem(
+            type: .film,
+            title: "Stalker",
+            deadline: Deadline(date: date(2026, 12, 14), note: "leaves Netflix"),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)))]
+        )
+        let filmStatus = DeadlineEngine.behindStatus(
+            for: film,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(filmStatus.state, "behind")
+        XCTAssertEqual(filmStatus.finishDate, date(2026, 12, 12))
+        XCTAssertEqual(filmStatus.pushToDate, date(2026, 12, 15))
+        XCTAssertEqual(
+            filmStatus.prompt?.explanation,
+            "You'd finish 12 Dec, inside the 3 days' slack before 14 Dec (leaves Netflix)."
+        )
+        XCTAssertEqual(
+            filmStatus.prompt?.pushReason,
+            "You'd finish 12 Dec. 15 Dec keeps your 3 days' slack."
+        )
+
+        let album = makeItem(
+            type: .album,
+            title: "Blue",
+            deadline: Deadline(date: date(2026, 12, 14)),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)))]
+        )
+        let albumStatus = DeadlineEngine.behindStatus(
+            for: album,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(albumStatus.state, "behind")
+        XCTAssertEqual(albumStatus.finishDate, date(2026, 12, 12))
+        XCTAssertEqual(
+            albumStatus.prompt?.explanation,
+            "You'd finish 12 Dec, inside the 3 days' slack before 14 Dec."
+        )
+    }
+
+    func testFinishedKnownLengthProjectsZeroDaysAndUnknownLengthStaysOneDay() {
+        let today = date(2026, 12, 11)
+
+        // Page 796 of 796 is ⌈0 ÷ 30⌉ = 0 days, so the finish is today.
+        // Deadline 14 Dec ends its slack on 11 Dec, which is still on time.
+        let finishedOnSlackEnd = DeadlineEngine.behindStatus(
+            for: karamazov(deadline: date(2026, 12, 14), page: 796),
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(finishedOnSlackEnd.state, "none")
+        XCTAssertEqual(finishedOnSlackEnd.finishDate, today)
+        XCTAssertEqual(finishedOnSlackEnd.pushToDate, date(2026, 12, 14))
+        XCTAssertNil(finishedOnSlackEnd.prompt)
+
+        // Finishing today, on a deadline of today, is behind rather than will miss.
+        let finishedOnDeadline = DeadlineEngine.behindStatus(
+            for: karamazov(deadline: today, page: 796),
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(finishedOnDeadline.state, "behind")
+        XCTAssertEqual(finishedOnDeadline.finishDate, today)
+        XCTAssertEqual(finishedOnDeadline.pushToDate, date(2026, 12, 14))
+
+        // An unknown length keeps the one-day fallback, so a deadline of today will miss.
+        let unknown = makeItem(
+            type: .book,
+            title: "Untitled",
+            deadline: Deadline(date: today),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)))]
+        )
+        let unknownStatus = DeadlineEngine.behindStatus(
+            for: unknown,
+            pace: examplePace,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(unknownStatus.state, "will miss")
+        XCTAssertEqual(unknownStatus.finishDate, date(2026, 12, 12))
+        XCTAssertEqual(unknownStatus.pushToDate, date(2026, 12, 15))
+    }
 }

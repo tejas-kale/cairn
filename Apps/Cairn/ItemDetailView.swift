@@ -15,6 +15,7 @@ struct ItemDetailView: View {
     @State private var showingFinishPopover = false
     @State private var showingDropPopover = false
     @State private var showingDeadlinePopover = false
+    @State private var showingPushDeadlinePopover = false
 
     private var stored: StoredItem? {
         model.item(for: itemID)
@@ -325,6 +326,16 @@ struct ItemDetailView: View {
                 let isMissed = deadline.date < today && item.status != .done && item.status != .dropped
                 let startBy = DeadlineEngine.startByDate(for: item, pace: pace)
                 let daysNeeded = DeadlineEngine.daysRequired(for: item, pace: pace)
+                let behind = DeadlineEngine.behindStatus(for: item, pace: pace, today: today)
+                let behindLabel: String?
+                switch behind.state {
+                case .none:
+                    behindLabel = nil
+                case .behind:
+                    behindLabel = "behind"
+                case .willMiss:
+                    behindLabel = "will miss"
+                }
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -338,12 +349,11 @@ struct ItemDetailView: View {
                         }
 
                         if isMissed {
-                            Text("missed")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.orange.opacity(0.16), in: Capsule())
+                            StatusCapsule(title: "missed")
+                        }
+
+                        if let behindLabel {
+                            StatusCapsule(title: behindLabel)
                         }
                     }
 
@@ -351,6 +361,32 @@ struct ItemDetailView: View {
                         Text("Start-by date: \(startBy.isoString) (\(daysNeeded) \(daysNeeded == 1 ? "day" : "days") at your pace + \(DeadlineEngine.slackDays) days' slack)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+
+                    if let prompt = behind.prompt {
+                        Divider()
+                        HStack(alignment: .center, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            Text(prompt.explanation)
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button("Push Deadline…") {
+                                showingPushDeadlinePopover = true
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .popover(isPresented: $showingPushDeadlinePopover) {
+                                PushDeadlinePopover(title: prompt.pushTitle, message: prompt.pushReason) {
+                                    // setDeadline keeps the note and reschedules the deadline reminder from the new start-by date, as in v1.
+                                    model.setDeadline(date: behind.pushToDate, note: deadline.note, for: stored)
+                                }
+                            }
+                        }
+                        .padding(.top, 2)
                     }
                 }
                 .padding(10)
@@ -586,6 +622,52 @@ private struct DeadlineEditorPopover: View {
         }
         .padding(14)
         .frame(width: 280)
+    }
+}
+
+private struct StatusCapsule: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.orange)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.orange.opacity(0.16), in: Capsule())
+    }
+}
+
+private struct PushDeadlinePopover: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let title: String
+    let message: String
+    let onConfirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Push Deadline") {
+                    onConfirm()
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(14)
+        .frame(width: 340)
     }
 }
 

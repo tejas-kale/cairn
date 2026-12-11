@@ -22,10 +22,57 @@ extension LiftedQueueItem: Identifiable where Element: Identifiable {
     public var id: Element.ID { element.id }
 }
 
+/// The orange line and the confirming popover for an item that is behind or will miss.
+public struct BehindPrompt: Equatable, Sendable {
+    public var explanation: String
+    public var pushTitle: String
+    public var pushReason: String
+
+    public init(explanation: String, pushTitle: String, pushReason: String) {
+        self.explanation = explanation
+        self.pushTitle = pushTitle
+        self.pushReason = pushReason
+    }
+}
+
+/// Whether an in-progress item would finish inside its slack, or after the deadline (spec-v2 §2).
+public struct BehindStatus: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        /// On time, or not an in-progress item with a deadline.
+        case none
+        /// Projected finish is after deadline − 3 days, and on or before the deadline.
+        case behind(BehindPrompt)
+        /// Projected finish is after the deadline itself.
+        case willMiss(BehindPrompt)
+    }
+
+    public var state: State
+    /// today + ⌈remaining ÷ pace⌉ days.
+    public var finishDate: CalendarDate
+    /// Projected finish plus 3 days' slack. Push Deadline moves the deadline here.
+    public var pushToDate: CalendarDate
+
+    public init(state: State, finishDate: CalendarDate, pushToDate: CalendarDate) {
+        self.state = state
+        self.finishDate = finishDate
+        self.pushToDate = pushToDate
+    }
+
+    public var prompt: BehindPrompt? {
+        switch state {
+        case .none: nil
+        case .behind(let prompt), .willMiss(let prompt): prompt
+        }
+    }
+}
+
 /// Pure deadline calculation, queue lifting, and missed-deadline logic (spec §7).
 public enum DeadlineEngine {
     /// Built-in slack added when computing an item's start-by date (spec §7).
     public static let slackDays = 3
+
+    /// A course pace is lessons per this many days (spec §7).
+    private static let coursePaceSpanDays = 2
 
     /// Number of days before `startByDate` when a queued item is lifted above the queue (spec §7).
     public static let liftWindowDays = 7
@@ -109,7 +156,7 @@ public enum DeadlineEngine {
             }
             let remaining = remainingLength(for: item)
             let rate = Double(max(1, pace.lessonsPerTwoDays))
-            return max(1, Int(ceil(remaining * 2.0 / rate)))
+            return max(1, Int(ceil(remaining * Double(coursePaceSpanDays) / rate)))
         }
     }
 
@@ -122,6 +169,105 @@ public enum DeadlineEngine {
         guard let deadline = item.deadline else { return nil }
         let days = daysRequired(for: item, pace: pace)
         return deadline.date.addingDays(-(days + slackDays), calendar: calendar)
+    }
+
+    /// Projects whether `item` is behind at `pace` as of `today` (spec-v2 §2, GLOSSARY.md: Behind).
+    ///
+    /// Finish date is `today` + ⌈remaining ÷ pace⌉ days. That count is 0 when a known length is already
+    /// finished. An unknown length still takes one day, the same fallback `daysRequired` uses, and films
+    /// and albums take one day. The date to push to is the finish date plus 3 days' slack.
+    /// Only an in-progress item with a deadline can be behind or will miss. Finishing on
+    /// deadline − 3 days is still on time; finishing on the deadline is behind, not will miss.
+    public static func behindStatus(
+        for item: Item,
+        pace: PaceSettings = .default,
+        today: CalendarDate,
+        calendar: Calendar = .current
+    ) -> BehindStatus {
+        let days = projectedFinishDays(for: item, pace: pace)
+        let finishDate = today.addingDays(days, calendar: calendar)
+        let pushToDate = finishDate.addingDays(slackDays, calendar: calendar)
+        let datesOnly = BehindStatus(state: .none, finishDate: finishDate, pushToDate: pushToDate)
+
+        guard item.status == .inProgress, let deadline = item.deadline else {
+            return datesOnly
+        }
+
+        let slackEnds = deadline.date.addingDays(-slackDays, calendar: calendar)
+        let willMiss = finishDate > deadline.date
+        let behind = finishDate > slackEnds
+        guard willMiss || behind else {
+            return datesOnly
+        }
+
+        let finishText = shortDateString(finishDate)
+        let deadlineText = shortDateString(deadline.date)
+        let pushText = shortDateString(pushToDate)
+        let lead = finishLead(for: item, pace: pace)
+        let note = parentheticalNote(deadline.note)
+        let slack = "\(slackDays) days' slack"
+        let explanation = willMiss
+            ? "\(lead)\(finishText), after your \(deadlineText) deadline\(note)."
+            : "\(lead)\(finishText), inside the \(slack) before \(deadlineText)\(note)."
+        let prompt = BehindPrompt(
+            explanation: explanation,
+            pushTitle: "Push deadline to \(pushText)?",
+            pushReason: "\(lead)\(finishText). \(pushText) keeps your \(slack)."
+        )
+        let state: BehindStatus.State = willMiss ? .willMiss(prompt) : .behind(prompt)
+        return BehindStatus(state: state, finishDate: finishDate, pushToDate: pushToDate)
+    }
+
+    /// ⌈remaining ÷ pace⌉ for the projected finish. Zero when a known length is already finished.
+    private static func projectedFinishDays(for item: Item, pace: PaceSettings) -> Int {
+        let required = daysRequired(for: item, pace: pace)
+        switch item.type {
+        case .film, .album:
+            return required
+        case .book, .series, .podcast, .course:
+            guard paceLengthIsKnown(item), remainingLength(for: item) == 0 else {
+                return required
+            }
+            return 0
+        }
+    }
+
+    private static func paceLengthIsKnown(_ item: Item) -> Bool {
+        guard let length = item.length, length.value > 0 else { return false }
+        switch item.type {
+        case .book: return length.unit == .pages
+        case .series, .podcast: return length.unit == .episodes
+        case .course: return length.unit == .lessons
+        case .film, .album: return false
+        }
+    }
+
+    /// "At 30 pages a day you'd finish ", or "You'd finish " for a film or album.
+    private static func finishLead(for item: Item, pace: PaceSettings) -> String {
+        switch item.type {
+        case .book:
+            let count = max(1, pace.pagesPerDay)
+            let unit = count == 1 ? "page" : "pages"
+            return "At \(count) \(unit) a day you'd finish "
+        case .series, .podcast:
+            let count = max(1, pace.episodesPerDay)
+            let unit = count == 1 ? "episode" : "episodes"
+            return "At \(count) \(unit) a day you'd finish "
+        case .course:
+            let count = max(1, pace.lessonsPerTwoDays)
+            let unit = count == 1 ? "lesson" : "lessons"
+            return "At \(count) \(unit) every \(coursePaceSpanDays) days you'd finish "
+        case .film, .album:
+            return "You'd finish "
+        }
+    }
+
+    /// " (book club)" when the deadline has a note, otherwise empty.
+    private static func parentheticalNote(_ note: String?) -> String {
+        guard let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else {
+            return ""
+        }
+        return " (\(note))"
     }
 
     /// Returns queued items whose `startByDate` is within 7 days of `today` (and not yet past `deadline.date`),
@@ -178,10 +324,7 @@ public enum DeadlineEngine {
     /// Formats the lift reason string: e.g. `"start by 15 Jan to finish by 15 Feb (book club)"`.
     public static func liftReason(startBy: CalendarDate, deadline: Deadline) -> String {
         let base = "start by \(shortDateString(startBy)) to finish by \(shortDateString(deadline.date))"
-        if let note = deadline.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-            return "\(base) (\(note))"
-        }
-        return base
+        return base + parentheticalNote(deadline.note)
     }
 
     private static let shortMonthNames = [
