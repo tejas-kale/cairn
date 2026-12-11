@@ -32,6 +32,8 @@ struct ItemDetailView: View {
                         Divider()
                         deadlineSection(stored: stored)
                         Divider()
+                        ItemSessionsSection(model: model, stored: stored)
+                        Divider()
                         metadataSection(stored: stored)
                         Divider()
                         attemptsSection(item: stored.item)
