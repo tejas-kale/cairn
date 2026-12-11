@@ -62,20 +62,37 @@ public enum LibraryAvailability: Equatable, Sendable {
     case unavailable(URL)
     /// Signed into iCloud, but the Cairn container is still downloading. The URL is the local fallback.
     case downloading(URL)
+    /// A folder chosen up front (`LibraryFolderStore(folder:)`). Not an iCloud outage.
+    case fixed(URL)
 
     public var libraryURL: URL {
         switch self {
-        case .iCloud(let url), .unavailable(let url), .downloading(let url): url
+        case .iCloud(let url), .unavailable(let url), .downloading(let url), .fixed(let url): url
         }
     }
 
-    /// The v1 library banner for this state. `device` is the word in the unavailable sentence, such as "iPhone".
+    /// The library `resolve()` would return for this opening, so callers do not rebuild it.
+    public var location: LibraryLocation {
+        switch self {
+        case .iCloud(let url): .iCloud(url)
+        case .unavailable(let url), .downloading(let url): .local(url)
+        case .fixed(let url): .fixed(url)
+        }
+    }
+
+    /// The v1 sentence for a local library while iCloud Drive cannot be opened.
+    /// `device` is the word in that sentence, such as "Mac" or "iPhone".
+    public static func unavailableBanner(on device: String) -> String {
+        "iCloud Drive is unavailable. Cairn is using a local library folder on this \(device)."
+    }
+
+    /// The v1 library banner for this state, or nil when the shared library is already open.
     public func statusBanner(on device: String) -> String? {
         switch self {
-        case .iCloud:
+        case .iCloud, .fixed:
             nil
         case .unavailable, .downloading:
-            "iCloud Drive is unavailable. Cairn is using a local library folder on this \(device)."
+            Self.unavailableBanner(on: device)
         }
     }
 }
@@ -114,27 +131,14 @@ public final class LibraryFolderStore: @unchecked Sendable {
     /// Resolves the library container off the main thread, creating `Documents/` or `localFallback` if needed.
     @discardableResult
     public func resolve() -> LibraryLocation {
-        if container == nil, let existing = location { return existing }
-        let fm = FileManager.default
-        let loc: LibraryLocation
-        if let root = container?.containerURL() {
-            let docs = root.appendingPathComponent("Documents", isDirectory: true)
-            do {
-                try fm.createDirectory(at: docs, withIntermediateDirectories: true)
-                loc = .iCloud(docs)
-            } catch {
-                loc = .local(localFallback)
-            }
-        } else {
-            loc = .local(localFallback)
+        switch resolveFolder() {
+        case .stored(let existing):
+            return existing
+        case .iCloud(let url):
+            return remember(.iCloud(url))
+        case .containerMissing(let url), .documentsUnavailable(let url):
+            return remember(.local(url))
         }
-        if case .local(let u) = loc {
-            try? fm.createDirectory(at: u, withIntermediateDirectories: true)
-        }
-        lock.lock()
-        resolved = loc
-        lock.unlock()
-        return loc
     }
 
     public var location: LibraryLocation? {
@@ -145,44 +149,66 @@ public final class LibraryFolderStore: @unchecked Sendable {
 
     /// Resolves the shared library for the iPhone. A signed-in account with no container yet reports
     /// `.downloading` and opens the local fallback, the same library the v1 banner describes.
+    /// A fixed folder stays `.fixed` and does not show the iCloud-unavailable banner.
     public func resolveAvailability() -> LibraryAvailability {
+        switch resolveFolder() {
+        case .stored(.fixed(let url)):
+            return .fixed(url)
+        case .stored(.iCloud(let url)):
+            return .iCloud(url)
+        case .stored(.local(let url)):
+            return .unavailable(url)
+        case .iCloud(let url):
+            remember(.iCloud(url))
+            return .iCloud(url)
+        case .documentsUnavailable(let url):
+            remember(.local(url))
+            return .unavailable(url)
+        case .containerMissing(let url):
+            remember(.local(url))
+            if container?.isSignedIntoICloud == true {
+                return .downloading(url)
+            }
+            return .unavailable(url)
+        }
+    }
+
+    /// One resolution for `resolve()` and `resolveAvailability()`.
+    /// `.stored` is the fixed folder from `init(folder:)`, returned without creating another directory.
+    private enum ResolvedFolder {
+        case stored(LibraryLocation)
+        case iCloud(URL)
+        case containerMissing(URL)
+        case documentsUnavailable(URL)
+    }
+
+    private func resolveFolder() -> ResolvedFolder {
         if container == nil, let existing = location {
-            // `init(folder:)` stores `.fixed` and a nil container. That is a chosen folder, not iCloud
-            // being off. The phone uses `SystemUbiquityContainer` and does not take this branch.
-            // `.unavailable` is the case that still names the folder.
-            return .unavailable(existing.url)
+            return .stored(existing)
         }
         let fm = FileManager.default
         if let root = container?.containerURL() {
             let docs = root.appendingPathComponent("Documents", isDirectory: true)
             do {
                 try fm.createDirectory(at: docs, withIntermediateDirectories: true)
-                remember(.iCloud(docs))
                 return .iCloud(docs)
             } catch {
-                let local = ensureLocal(fm)
-                remember(.local(local))
-                return .unavailable(local)
+                return .documentsUnavailable(ensureLocal(fm))
             }
         }
-        if container?.isSignedIntoICloud == true {
-            let local = ensureLocal(fm)
-            remember(.local(local))
-            return .downloading(local)
-        }
-        let local = ensureLocal(fm)
-        remember(.local(local))
-        return .unavailable(local)
+        return .containerMissing(ensureLocal(fm))
     }
 
     public var state: LibraryFolderState {
         location.map { .available($0.url) } ?? .resolving
     }
 
-    private func remember(_ location: LibraryLocation) {
+    @discardableResult
+    private func remember(_ location: LibraryLocation) -> LibraryLocation {
         lock.lock()
         resolved = location
         lock.unlock()
+        return location
     }
 
     private func ensureLocal(_ fm: FileManager) -> URL {

@@ -53,6 +53,8 @@ public final class DebouncedFolderWatcher: @unchecked Sendable {
             onChange: onChange
         )
         self.debouncer = debouncer
+        // macOS coalesces FSEvents within this cap. iOS FolderWatcher listens for vnode
+        // events and does not walk the tree on this interval.
         self.folderWatcher = FolderWatcher(url: url, latency: min(latency, 0.2)) {
             debouncer.signal()
         }

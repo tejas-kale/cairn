@@ -1,4 +1,5 @@
 import SwiftUI
+import CairnLibrary
 import CairnModel
 
 extension AttemptFormat {
@@ -68,7 +69,7 @@ struct LibraryStatusBanners: View {
             HStack(spacing: 8) {
                 Image(systemName: "icloud.slash")
                     .foregroundStyle(.secondary)
-                Text("iCloud Drive is unavailable. Cairn is using a local library folder on this Mac.")
+                Text(LibraryAvailability.unavailableBanner(on: "Mac"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()

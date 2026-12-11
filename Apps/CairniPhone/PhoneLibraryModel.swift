@@ -85,24 +85,23 @@ final class PhoneLibraryModel {
             }.value
             guard generation == self.generation, !Task.isCancelled else { return }
             self.availability = availability
+            let location = availability.location
             switch availability {
-            case .downloading(let url):
-                if libraryStore?.root != url {
-                    await load(url, location: .local(url), generation: generation)
+            case .downloading:
+                if libraryStore?.root != location.url {
+                    await load(location, generation: generation)
                 }
                 guard generation == self.generation, !Task.isCancelled else { return }
                 try? await Task.sleep(for: .seconds(2))
-            case .iCloud(let url):
-                await load(url, location: .iCloud(url), generation: generation)
-                return
-            case .unavailable(let url):
-                await load(url, location: .local(url), generation: generation)
+            case .iCloud, .unavailable, .fixed:
+                await load(location, generation: generation)
                 return
             }
         }
     }
 
-    private func load(_ url: URL, location: LibraryLocation, generation: Int) async {
+    private func load(_ location: LibraryLocation, generation: Int) async {
+        let url = location.url
         let result = await Task.detached {
             Result {
                 let library = LibraryStore(root: url)

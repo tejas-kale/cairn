@@ -1,5 +1,8 @@
-# Tests and unsigned builds on every push to main and every pull request (docs-only changes are skipped).
-# CI never signs, archives or publishes: releases go out from the nightly TestFlight workflow or scripts/release.sh. See docs/ci.md.
+# Package tests on macOS (`swift test`) and on an iPhone simulator (`xcodebuild test`),
+# then the existing unsigned Mac app build. Runs on every push to main and every pull request
+# (docs-only changes are skipped).
+# CI never signs, archives, releases, or deploys. Releases go out from the nightly TestFlight
+# workflow or scripts/release.sh. See docs/ci.md.
 name: CI
 
 on:

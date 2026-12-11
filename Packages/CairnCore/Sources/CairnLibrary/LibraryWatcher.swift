@@ -1,7 +1,7 @@
 import Foundation
 
 /// Watches Cairn's library for external changes and iCloud conflicts.
-/// Uses `NSMetadataQuery` for iCloud containers and FSEvents (`DebouncedFolderWatcher`) for local/fixed folders.
+/// Uses `NSMetadataQuery` for iCloud containers and `DebouncedFolderWatcher` for local and fixed folders.
 public final class LibraryWatcher: @unchecked Sendable {
     private var query: NSMetadataQuery?
     private var observers: [NSObjectProtocol] = []
