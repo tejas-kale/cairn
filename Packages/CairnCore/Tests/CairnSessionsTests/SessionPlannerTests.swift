@@ -26,16 +26,21 @@ final class SessionPlannerTests: XCTestCase {
 
     func testFakeCalendarAsksForFullAccessAndListsCalendars() async throws {
         let undecided = makeClient(access: .notDetermined)
-        XCTAssertEqual(await undecided.authorizationStatus(), .notDetermined)
-        XCTAssertTrue(try await undecided.requestFullAccess())
-        XCTAssertEqual(await undecided.authorizationStatus(), .full)
+        let before = await undecided.authorizationStatus()
+        XCTAssertEqual(before, .notDetermined)
+        let granted = try await undecided.requestFullAccess()
+        XCTAssertTrue(granted)
+        let after = await undecided.authorizationStatus()
+        XCTAssertEqual(after, .full)
         let calendars = try await undecided.listCalendars()
         XCTAssertEqual(calendars.map(\.title), ["Personal"])
         XCTAssertEqual(calendars.first?.isDefaultForNewEvents, true)
 
         let denied = InMemoryCalendarClient(access: .denied, calendars: [])
-        XCTAssertFalse(try await denied.requestFullAccess())
-        XCTAssertEqual(await denied.authorizationStatus(), .denied)
+        let deniedGrant = try await denied.requestFullAccess()
+        XCTAssertFalse(deniedGrant)
+        let deniedStatus = await denied.authorizationStatus()
+        XCTAssertEqual(deniedStatus, .denied)
         do {
             _ = try await denied.listCalendars()
             XCTFail("A denied calendar should not list calendars")
@@ -84,7 +89,7 @@ final class SessionPlannerTests: XCTestCase {
         }
         try await add(client, item: item, title: "Read: Late", start: date(2026, 12, 4, 21, 0), minutes: 90)
 
-        let usual = try await planner(client).usualTime()
+        let usual = try await makePlanner(client).usualTime()
         XCTAssertEqual(usual.time, clock(20, 15))
         XCTAssertTrue(usual.isLearned)
     }
@@ -97,7 +102,7 @@ final class SessionPlannerTests: XCTestCase {
         try await add(client, item: item, title: "Read: B", start: date(2026, 12, 5, 22, 30), minutes: 60)
         try await add(client, item: item, title: "Read: B", start: date(2026, 12, 7, 22, 30), minutes: 60)
 
-        let usual = try await planner(client).usualTime()
+        let usual = try await makePlanner(client).usualTime()
         XCTAssertEqual(usual.time, clock(22, 30))
         XCTAssertTrue(usual.isLearned)
     }
@@ -111,7 +116,7 @@ final class SessionPlannerTests: XCTestCase {
         try await add(client, item: item, title: "Read: Now", start: date(2026, 12, 8, 20, 15), minutes: 60)
         try await add(client, item: item, title: "Read: Now", start: date(2026, 12, 9, 20, 15), minutes: 60)
 
-        let usual = try await planner(client).usualTime()
+        let usual = try await makePlanner(client).usualTime()
         XCTAssertEqual(usual.time, clock(20, 15))
     }
 
@@ -125,7 +130,7 @@ final class SessionPlannerTests: XCTestCase {
         for day in 12...16 {
             try await add(client, item: item, title: "Read: Later", start: date(2026, 12, day, 18, 0), minutes: 60)
         }
-        let usual = try await planner(client).usualTime()
+        let usual = try await makePlanner(client).usualTime()
         XCTAssertEqual(usual.time, clock(20, 15))
         XCTAssertTrue(usual.isLearned)
     }
@@ -141,17 +146,17 @@ final class SessionPlannerTests: XCTestCase {
         for offset in -15 ... -1 {
             try await add(client, item: item, title: "Read: New", start: days(offset, 22, 0), minutes: 60)
         }
-        let usual = try await planner(client).usualTime()
+        let usual = try await makePlanner(client).usualTime()
         XCTAssertEqual(usual.time, clock(22, 0))
         XCTAssertTrue(usual.isLearned)
     }
 
     func testUsualTimeFallsBackTo2100WhenThereIsNoHistory() async throws {
-        let empty = try await planner(makeClient()).usualTime()
+        let empty = try await makePlanner(makeClient()).usualTime()
         XCTAssertEqual(empty.time, clock(21, 0))
         XCTAssertFalse(empty.isLearned)
 
-        let custom = try await planner(makeClient(), fallback: clock(18, 45)).usualTime()
+        let custom = try await makePlanner(makeClient(), fallback: clock(18, 45)).usualTime()
         XCTAssertEqual(custom.time, clock(18, 45))
         XCTAssertFalse(custom.isLearned)
     }
@@ -171,7 +176,7 @@ final class SessionPlannerTests: XCTestCase {
     }
 
     func testNextFreeEveningStartsTomorrow() async throws {
-        let next = try await planner(makeClient()).nextFreeEvening(length: 90 * 60)
+        let next = try await makePlanner(makeClient()).nextFreeEvening(length: 90 * 60)
         let parts = utc.dateComponents([.year, .month, .day, .hour, .minute], from: next)
         XCTAssertEqual(parts.year, 2026)
         XCTAssertEqual(parts.month, 12)
@@ -185,7 +190,7 @@ final class SessionPlannerTests: XCTestCase {
         let item = UUID()
         let saturday = date(2026, 12, 12, 21, 0)
         let session = try await add(client, item: item, title: "Read: Saturday", start: saturday, minutes: 90)
-        let planner = planner(client, fallback: clock(18, 0))
+        let planner = makePlanner(client, fallback: clock(18, 0))
 
         let blocked = try await planner.nextFreeEvening(length: 90 * 60)
         XCTAssertEqual(utc.component(.month, from: blocked), 12)
@@ -204,29 +209,38 @@ final class SessionPlannerTests: XCTestCase {
         let fixture = try await mockup()
         let planner = fixture.planner
         let saturday = date(2026, 12, 12, 21, 0)
-        XCTAssertEqual(try await planner.clashingEventTitle(at: saturday, length: 90 * 60), "Dinner")
-        XCTAssertEqual(
-            try await planner.clashingEventTitle(at: date(2026, 12, 13, 21, 0), length: 90 * 60),
-            "Read: The Brothers Karamazov"
+        let saturdayClash = try await planner.clashingEventTitle(at: saturday, length: 90 * 60)
+        XCTAssertEqual(saturdayClash, "Dinner")
+        let sundayClash = try await planner.clashingEventTitle(
+            at: date(2026, 12, 13, 21, 0),
+            length: 90 * 60
         )
-        XCTAssertNil(try await planner.clashingEventTitle(at: date(2026, 12, 15, 21, 0), length: 90 * 60))
-        XCTAssertEqual(
-            try await planner.clashingEventTitle(at: date(2026, 12, 16, 10, 0), length: 60 * 60),
-            "Dentist"
+        XCTAssertEqual(sundayClash, "Read: The Brothers Karamazov")
+        let tuesdayClash = try await planner.clashingEventTitle(
+            at: date(2026, 12, 15, 21, 0),
+            length: 90 * 60
         )
+        XCTAssertNil(tuesdayClash)
+        let dentistClash = try await planner.clashingEventTitle(
+            at: date(2026, 12, 16, 10, 0),
+            length: 60 * 60
+        )
+        XCTAssertEqual(dentistClash, "Dentist")
 
         // Touching at 21:00 is free. Two overlaps name the one that starts earlier.
         let client = makeClient()
         try await addPlain(client, title: "Ends at nine", start: date(2026, 12, 20, 18, 0), end: date(2026, 12, 20, 21, 0))
         try await addPlain(client, title: "Dinner", start: date(2026, 12, 21, 18, 30), end: date(2026, 12, 21, 22, 30))
         try await addPlain(client, title: "Concert", start: date(2026, 12, 21, 21, 0), end: date(2026, 12, 21, 23, 0))
-        let named = planner(client)
-        XCTAssertNil(try await named.clashingEventTitle(at: date(2026, 12, 20, 21, 0), length: 90 * 60))
-        XCTAssertEqual(try await named.clashingEventTitle(at: date(2026, 12, 21, 21, 0), length: 90 * 60), "Dinner")
+        let named = makePlanner(client)
+        let adjacent = try await named.clashingEventTitle(at: date(2026, 12, 20, 21, 0), length: 90 * 60)
+        XCTAssertNil(adjacent)
+        let earlier = try await named.clashingEventTitle(at: date(2026, 12, 21, 21, 0), length: 90 * 60)
+        XCTAssertEqual(earlier, "Dinner")
     }
 
     func testTomorrowSameTimeKeepsTheSessionsClockTime() async throws {
-        let planner = planner(makeClient())
+        let planner = makePlanner(makeClient())
         let tomorrow = planner.tomorrowSameTime(as: date(2026, 12, 13, 21, 30))
         let parts = utc.dateComponents([.year, .month, .day, .hour, .minute], from: tomorrow)
         XCTAssertEqual(parts.year, 2026)
@@ -239,7 +253,7 @@ final class SessionPlannerTests: XCTestCase {
     func testAddMoveAndDeleteOnTheCalendarAreReflected() async throws {
         let client = makeClient()
         let item = UUID()
-        let planner = planner(client)
+        let planner = makePlanner(client)
         let start = date(2026, 12, 15, 21, 0)
         let added = try await planner.addSession(
             itemID: item,
@@ -254,15 +268,18 @@ final class SessionPlannerTests: XCTestCase {
 
         let stored = try await client.listEvents(from: start.addingTimeInterval(-60), to: start.addingTimeInterval(60))
         XCTAssertEqual(stored.map(\.url), [SessionLink.url(for: item)])
-        XCTAssertEqual(try await planner.upcomingSessions(for: item).map(\.id), [added.id])
+        let upcomingIDs = try await planner.upcomingSessions(for: item).map(\.id)
+        XCTAssertEqual(upcomingIDs, [added.id])
 
         // Calendar.app moves and deletes the event. Cairn has no other copy.
         let movedStart = date(2026, 12, 16, 20, 0)
         _ = try await client.moveEvent(id: added.id, start: movedStart, end: movedStart.addingTimeInterval(90 * 60))
-        XCTAssertEqual(try await planner.upcomingSessions(for: item).map(\.start), [movedStart])
+        let moved = try await planner.upcomingSessions(for: item).map(\.start)
+        XCTAssertEqual(moved, [movedStart])
 
         try await client.deleteEvent(id: added.id)
-        XCTAssertEqual(try await planner.upcomingSessions(for: item), [])
+        let remaining = try await planner.upcomingSessions(for: item)
+        XCTAssertEqual(remaining, [])
     }
 
     // MARK: - Fixtures
@@ -279,7 +296,7 @@ final class SessionPlannerTests: XCTestCase {
         utc.date(byAdding: .day, value: offset, to: date(2026, 12, 11, hour, minute))!
     }
 
-    private func planner(_ client: InMemoryCalendarClient, fallback: ClockTime = .fallback) -> SessionPlanner {
+    private func makePlanner(_ client: InMemoryCalendarClient, fallback: ClockTime = .fallback) -> SessionPlanner {
         SessionPlanner(client: client, calendar: utc, now: now, usualTimeFallback: fallback)
     }
 
@@ -341,6 +358,6 @@ final class SessionPlannerTests: XCTestCase {
         try await add(client, item: severance, title: "Watch: Severance", start: date(2026, 12, 14, 21, 0), minutes: 90)
         try await addPlain(client, title: "Dinner", start: date(2026, 12, 12, 18, 30), end: date(2026, 12, 12, 22, 30))
         try await addPlain(client, title: "Dentist", start: date(2026, 12, 16, 10, 0), end: date(2026, 12, 16, 11, 0))
-        return Mockup(planner: planner(client, fallback: fallback), karamazov: karamazov, severance: severance)
+        return Mockup(planner: makePlanner(client, fallback: fallback), karamazov: karamazov, severance: severance)
     }
 }
