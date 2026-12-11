@@ -38,7 +38,7 @@ jobs:
           echo "simulator: ${line}"
           udid=$(printf '%s\n' "$line" | sed -nE 's/.*\(([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\).*/\1/p')
           test -n "$udid"
-          xcodebuild test -scheme CairnCore -destination "platform=iOS Simulator,id=${udid}"
+          xcodebuild test -scheme CairnCore-Package -destination "platform=iOS Simulator,id=${udid}"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate the Xcode project
