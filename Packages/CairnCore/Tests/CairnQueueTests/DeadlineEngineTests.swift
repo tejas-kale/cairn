@@ -792,4 +792,81 @@ final class DeadlineEngineTests: XCTestCase {
             "At 30 pages a day you'd finish 21 Dec, inside the 3 days' slack before 22 Dec."
         )
     }
+
+    func testAPaceOfZeroIsClampedToOne() {
+        let today = date(2026, 12, 11)
+        // A stored 0 is not "no pace". Each count is read as 1, and the sentence uses that same 1.
+        let zero = PaceSettings(pagesPerDay: 0, episodesPerDay: 0, lessonsPerTwoDays: 0)
+
+        // Page 5 of 10 leaves 5. At 1 page a day the finish is 16 Dec, on the deadline.
+        // The built-in 30 pages a day would finish in one day, on 12 Dec.
+        let book = makeItem(
+            type: .book,
+            title: "The Mezzanine",
+            length: ItemLength(value: 10, unit: .pages),
+            deadline: Deadline(date: date(2026, 12, 16)),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)), progress: .page(5))]
+        )
+        let bookStatus = DeadlineEngine.behindStatus(
+            for: book,
+            pace: zero,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(bookStatus.state, "behind")
+        XCTAssertEqual(bookStatus.finishDate, date(2026, 12, 16))
+        XCTAssertEqual(bookStatus.pushToDate, date(2026, 12, 19))
+        XCTAssertEqual(
+            bookStatus.prompt?.explanation,
+            "At 1 page a day you'd finish 16 Dec, inside the 3 days' slack before 16 Dec."
+        )
+        XCTAssertEqual(
+            bookStatus.prompt?.pushReason,
+            "At 1 page a day you'd finish 16 Dec. 19 Dec keeps your 3 days' slack."
+        )
+
+        // S1E2 of 8 leaves 6. Zero episodes a day is 1, so the finish is 17 Dec, on the deadline.
+        let series = makeItem(
+            type: .series,
+            title: "Andor",
+            length: ItemLength(value: 8, unit: .episodes),
+            deadline: Deadline(date: date(2026, 12, 17)),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)), progress: .seasonEpisode(season: 1, episode: 2))]
+        )
+        let seriesStatus = DeadlineEngine.behindStatus(
+            for: series,
+            pace: zero,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(seriesStatus.state, "behind")
+        XCTAssertEqual(seriesStatus.finishDate, date(2026, 12, 17))
+        XCTAssertEqual(seriesStatus.pushToDate, date(2026, 12, 20))
+        XCTAssertEqual(
+            seriesStatus.prompt?.explanation,
+            "At 1 episode a day you'd finish 17 Dec, inside the 3 days' slack before 17 Dec."
+        )
+
+        // 6 lessons left at 0 lessons per 2 days is 12 days, finish 23 Dec, on the deadline.
+        let course = makeItem(
+            type: .course,
+            title: "SwiftUI",
+            length: ItemLength(value: 10, unit: .lessons),
+            deadline: Deadline(date: date(2026, 12, 23)),
+            attempts: [Attempt(start: .day(date(2026, 12, 1)), progress: .lessons(4))]
+        )
+        let courseStatus = DeadlineEngine.behindStatus(
+            for: course,
+            pace: zero,
+            today: today,
+            calendar: utcCalendar
+        )
+        assertStanding(courseStatus.state, "behind")
+        XCTAssertEqual(courseStatus.finishDate, date(2026, 12, 23))
+        XCTAssertEqual(courseStatus.pushToDate, date(2026, 12, 26))
+        XCTAssertEqual(
+            courseStatus.prompt?.explanation,
+            "At 1 lesson every 2 days you'd finish 23 Dec, inside the 3 days' slack before 23 Dec."
+        )
+    }
 }
