@@ -115,6 +115,21 @@ final class SessionPlannerTests: XCTestCase {
         XCTAssertEqual(usual.time, clock(20, 15))
     }
 
+    func testUsualTimeIgnoresSessionsThatHaveNotStarted() async throws {
+        // Two past sessions at 20:15. Five later ones at 18:00 have not started, so they
+        // must not become the usual time.
+        let client = makeClient()
+        let item = UUID()
+        try await add(client, item: item, title: "Read: Past", start: date(2026, 12, 8, 20, 15), minutes: 60)
+        try await add(client, item: item, title: "Read: Past", start: date(2026, 12, 9, 20, 15), minutes: 60)
+        for day in 12...16 {
+            try await add(client, item: item, title: "Read: Later", start: date(2026, 12, day, 18, 0), minutes: 60)
+        }
+        let usual = try await planner(client).usualTime()
+        XCTAssertEqual(usual.time, clock(20, 15))
+        XCTAssertTrue(usual.isLearned)
+    }
+
     func testUsualTimeUsesTheLatestThirtySessionsWhenHistoryIsLonger() async throws {
         // 16 older sessions at 18:00 and 15 newer ones at 22:00. Counting every session
         // would pick 18:00. The latest 30 are 15 and 15, so the later habit wins.

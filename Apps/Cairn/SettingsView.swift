@@ -76,10 +76,10 @@ struct SettingsView: View {
         )
     }
 
-    private var sessions: ReadingSessionsModel { model.sessions }
+    private var sessions: SessionsModel { model.sessions }
 
     private var sessionFallback: ClockTime {
-        ClockTime.parse(model.snapshot.config.sessions.usualTimeFallback)
+        sessions.usualTimeFallback(in: model.snapshot.config)
     }
 
     private var displayedUsualTime: UsualTime {
@@ -97,13 +97,7 @@ struct SettingsView: View {
     }
 
     private var sessionLengthOptions: [Int] {
-        let current = model.snapshot.config.sessions.defaultLengthMinutes
-        var options = SessionSettings.lengthChoices
-        if current > 0, !options.contains(current) {
-            options.append(current)
-            options.sort()
-        }
-        return options
+        SessionSettings.lengthOptions(including: model.snapshot.config.sessions.defaultLengthMinutes)
     }
 
     private var lengthSelection: Binding<Int> {
@@ -189,7 +183,7 @@ struct SettingsView: View {
                 } else if sessions.access != .full {
                     LabeledContent("Calendar") {
                         Button("Allow Calendar Access") {
-                            Task { await sessions.requestAccess(fallback: sessionFallback) }
+                            Task { await sessions.requestAccess(usualTimeFallback: sessionFallback) }
                         }
                         .disabled(model.phase == .opening)
                     }
@@ -426,7 +420,7 @@ struct SettingsView: View {
             loadSiteLists(model.snapshot.config.siteLists)
         }
         .task {
-            await model.sessions.prepare(fallback: sessionFallback)
+            await model.sessions.prepare(usualTimeFallback: sessionFallback)
         }
         .onChange(of: model.snapshot.config.siteLists) { _, updated in
             if !isSiteListsDirty {

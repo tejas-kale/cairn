@@ -103,7 +103,7 @@ final class AppModel {
     private var reloadTask: Task<Void, Never>?
     private var pendingSharedURLs: [URL] = []
     private let deadlineScheduler: DeadlineReminderScheduler
-    let sessions = ReadingSessionsModel()
+    let sessions = SessionsModel()
     private var pendingOpenItemID: UUID?
 
     var location: LibraryLocation? {

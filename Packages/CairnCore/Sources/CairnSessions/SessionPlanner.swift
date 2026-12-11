@@ -77,7 +77,7 @@ public enum SessionTitle {
 }
 
 /// One session: a calendar event linked back to an item. The calendar is the only record.
-public struct ReadingSession: Identifiable, Hashable, Sendable {
+public struct Session: Identifiable, Hashable, Sendable {
     public var id: String
     public var itemID: UUID
     public var title: String
@@ -119,7 +119,8 @@ public struct SessionPlanner: Sendable {
     public static let recentSessionLimit = 30
     /// Sessions older than this are not recent.
     public static let recentHistoryDays = 365
-    /// Booked sessions this far ahead still teach the usual time.
+    /// How far ahead a free-evening search reads the calendar. Sessions that have not
+    /// started yet do not teach the usual time.
     public static let recentFutureDays = 90
     /// How many days ahead "next free evening" looks, starting tomorrow.
     public static let freeEveningHorizonDays = 60
@@ -142,7 +143,7 @@ public struct SessionPlanner: Sendable {
     }
 
     /// Cairn's sessions for one item that overlap the range. Other events are ignored.
-    public func sessions(for itemID: UUID, from start: Date, to end: Date) async throws -> [ReadingSession] {
+    public func sessions(for itemID: UUID, from start: Date, to end: Date) async throws -> [Session] {
         let events = try await client.listEvents(from: start, to: end)
         return Self.sessions(in: events)
             .filter { $0.itemID == itemID && $0.start < end && $0.end > start }
@@ -150,13 +151,14 @@ public struct SessionPlanner: Sendable {
     }
 
     /// Sessions for one item that have not ended, soonest first.
-    public func upcomingSessions(for itemID: UUID) async throws -> [ReadingSession] {
+    public func upcomingSessions(for itemID: UUID) async throws -> [Session] {
         let start = now.addingTimeInterval(-36 * 60 * 60)
         let end = calendar.date(byAdding: .day, value: 366, to: now) ?? now.addingTimeInterval(366 * 24 * 60 * 60)
         return try await sessions(for: itemID, from: start, to: end).filter { $0.end >= now }
     }
 
-    /// The most common start time over the latest recent sessions, or the fallback when there is no history.
+    /// The most common start time over the latest sessions that have already started,
+    /// or the fallback when there is no history.
     public func usualTime() async throws -> UsualTime {
         let events = try await planningEvents()
         return Self.usualTime(in: events, now: now, calendar: calendar, fallback: usualTimeFallback)
@@ -204,7 +206,7 @@ public struct SessionPlanner: Sendable {
         start: Date,
         length: TimeInterval,
         calendarID: String
-    ) async throws -> ReadingSession {
+    ) async throws -> Session {
         guard length > 0 else { throw CalendarClientError.invalidEvent }
         let event = try await client.addEvent(
             CalendarEventDraft(
@@ -215,16 +217,16 @@ public struct SessionPlanner: Sendable {
                 url: SessionLink.url(for: itemID)
             )
         )
-        guard let session = ReadingSession(event: event) else {
+        guard let session = Session(event: event) else {
             throw CalendarClientError.invalidEvent
         }
         return session
     }
 
-    public func moveSession(id: String, to start: Date, length: TimeInterval) async throws -> ReadingSession {
+    public func moveSession(id: String, to start: Date, length: TimeInterval) async throws -> Session {
         guard length > 0 else { throw CalendarClientError.invalidEvent }
         let event = try await client.moveEvent(id: id, start: start, end: start.addingTimeInterval(length))
-        guard let session = ReadingSession(event: event) else {
+        guard let session = Session(event: event) else {
             throw CalendarClientError.invalidEvent
         }
         return session
@@ -251,8 +253,8 @@ public struct SessionPlanner: Sendable {
         return calendar.date(from: parts)
     }
 
-    private static func sessions(in events: [CalendarEvent]) -> [ReadingSession] {
-        events.compactMap { ReadingSession(event: $0) }
+    private static func sessions(in events: [CalendarEvent]) -> [Session] {
+        events.compactMap { Session(event: $0) }
     }
 
     private static func usualTime(
@@ -261,12 +263,12 @@ public struct SessionPlanner: Sendable {
         calendar: Calendar,
         fallback: ClockTime
     ) -> UsualTime {
-        guard let windowStart = calendar.date(byAdding: .day, value: -recentHistoryDays, to: now),
-              let windowEnd = calendar.date(byAdding: .day, value: recentFutureDays, to: now) else {
+        guard let windowStart = calendar.date(byAdding: .day, value: -recentHistoryDays, to: now) else {
             return UsualTime(time: fallback, isLearned: false)
         }
+        // Only sessions that have already started. A booking later this week is not history yet.
         let recent = sessions(in: events)
-            .filter { $0.start >= windowStart && $0.start <= windowEnd }
+            .filter { $0.start >= windowStart && $0.start <= now }
             .sorted { $0.start > $1.start }
             .prefix(recentSessionLimit)
         guard !recent.isEmpty else {

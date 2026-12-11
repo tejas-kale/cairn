@@ -5,7 +5,7 @@ import CairnSessions
 
 /// One upcoming session plus the reschedule choices its menu offers.
 struct ItemSessionRow: Identifiable, Equatable {
-    var session: ReadingSession
+    var session: Session
     var tomorrow: Date
     var tomorrowClash: String?
     var nextFree: Date
@@ -17,7 +17,7 @@ struct ItemSessionRow: Identifiable, Equatable {
 /// The calendar is the only record: reloading reads EventKit again, and nothing here is written to an item.
 @MainActor
 @Observable
-final class ReadingSessionsModel {
+final class SessionsModel {
     static let calendarIDDefaultsKey = "cairn.sessionCalendarID"
 
     private let client: any CalendarClient
@@ -47,13 +47,17 @@ final class ReadingSessionsModel {
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
+    func usualTimeFallback(in config: CairnConfig) -> ClockTime {
+        ClockTime.parse(config.sessions.usualTimeFallback)
+    }
+
     init(client: any CalendarClient = EventKitCalendarClient(), defaults: UserDefaults = .standard) {
         self.client = client
         self.defaults = defaults
         self.selectedCalendarID = defaults.string(forKey: Self.calendarIDDefaultsKey)
     }
 
-    func prepare(fallback: ClockTime) async {
+    func prepare(usualTimeFallback fallback: ClockTime) async {
         lastFallback = fallback
         if !usualTime.isLearned {
             usualTime = UsualTime(time: fallback, isLearned: false)
@@ -71,7 +75,7 @@ final class ReadingSessionsModel {
     }
 
     /// The Settings and item-page button. Prompts again when access is still undecided.
-    func requestAccess(fallback: ClockTime) async {
+    func requestAccess(usualTimeFallback fallback: ClockTime) async {
         lastFallback = fallback
         isResolvingAccess = true
         defer { isResolvingAccess = false }
@@ -81,7 +85,7 @@ final class ReadingSessionsModel {
         await loadCalendarsAndUsualTime()
         startObserving()
         if let trackedItemID {
-            await reload(itemID: trackedItemID, fallback: fallback)
+            await reload(itemID: trackedItemID, usualTimeFallback: fallback)
         }
     }
 
@@ -91,7 +95,7 @@ final class ReadingSessionsModel {
         defaults.set(id, forKey: Self.calendarIDDefaultsKey)
     }
 
-    func reload(itemID: UUID, fallback: ClockTime) async {
+    func reload(itemID: UUID, usualTimeFallback fallback: ClockTime) async {
         reloadToken += 1
         let token = reloadToken
         if rows.first?.session.itemID != itemID {
@@ -104,7 +108,7 @@ final class ReadingSessionsModel {
                 isLoadingSessions = false
             }
         }
-        await prepare(fallback: fallback)
+        await prepare(usualTimeFallback: fallback)
         guard token == reloadToken, access == .full else { return }
         let planner = makePlanner()
         do {
@@ -140,7 +144,7 @@ final class ReadingSessionsModel {
         }
     }
 
-    func nextFreeEvening(lengthMinutes: Int, fallback: ClockTime, ignoring eventID: String? = nil) async throws -> Date {
+    func nextFreeEvening(lengthMinutes: Int, usualTimeFallback fallback: ClockTime, ignoring eventID: String? = nil) async throws -> Date {
         lastFallback = fallback
         return try await makePlanner().nextFreeEvening(
             length: TimeInterval(lengthMinutes * 60),
@@ -162,7 +166,7 @@ final class ReadingSessionsModel {
         title: String,
         start: Date,
         lengthMinutes: Int,
-        fallback: ClockTime
+        usualTimeFallback fallback: ClockTime
     ) async throws {
         lastFallback = fallback
         guard let calendarID = selectedCalendarID else { throw CalendarClientError.calendarNotFound }
@@ -174,10 +178,10 @@ final class ReadingSessionsModel {
             length: TimeInterval(lengthMinutes * 60),
             calendarID: calendarID
         )
-        await refreshAfterEdit(fallback: fallback)
+        await refreshAfterEdit(usualTimeFallback: fallback)
     }
 
-    func moveSession(id: String, to start: Date, lengthMinutes: Int, fallback: ClockTime) async throws {
+    func moveSession(id: String, to start: Date, lengthMinutes: Int, usualTimeFallback fallback: ClockTime) async throws {
         lastFallback = fallback
         do {
             _ = try await makePlanner().moveSession(id: id, to: start, length: TimeInterval(lengthMinutes * 60))
@@ -186,23 +190,23 @@ final class ReadingSessionsModel {
             throw error
         }
         statusMessage = nil
-        await refreshAfterEdit(fallback: fallback)
+        await refreshAfterEdit(usualTimeFallback: fallback)
     }
 
-    func deleteSession(id: String, fallback: ClockTime) async {
+    func deleteSession(id: String, usualTimeFallback fallback: ClockTime) async {
         lastFallback = fallback
         do {
             try await makePlanner().deleteSession(id: id)
             statusMessage = nil
-            await refreshAfterEdit(fallback: fallback)
+            await refreshAfterEdit(usualTimeFallback: fallback)
         } catch {
             statusMessage = error.localizedDescription
         }
     }
 
-    private func refreshAfterEdit(fallback: ClockTime) async {
+    private func refreshAfterEdit(usualTimeFallback fallback: ClockTime) async {
         if let trackedItemID {
-            await reload(itemID: trackedItemID, fallback: fallback)
+            await reload(itemID: trackedItemID, usualTimeFallback: fallback)
         } else if access == .full {
             usualTime = (try? await makePlanner().usualTime()) ?? usualTime
         }
@@ -256,9 +260,9 @@ final class ReadingSessionsModel {
             Task { @MainActor in
                 guard let self else { return }
                 if let itemID = self.trackedItemID {
-                    await self.reload(itemID: itemID, fallback: self.lastFallback)
+                    await self.reload(itemID: itemID, usualTimeFallback: self.lastFallback)
                 } else {
-                    await self.prepare(fallback: self.lastFallback)
+                    await self.prepare(usualTimeFallback: self.lastFallback)
                 }
             }
         }

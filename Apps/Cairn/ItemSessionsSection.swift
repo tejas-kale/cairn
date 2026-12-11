@@ -9,12 +9,12 @@ struct ItemSessionsSection: View {
     let stored: StoredItem
 
     @State private var showingAdd = false
-    @State private var movingSession: ReadingSession?
+    @State private var movingSession: Session?
 
-    private var sessions: ReadingSessionsModel { model.sessions }
+    private var sessions: SessionsModel { model.sessions }
     private var item: Item { stored.item }
     private var fallback: ClockTime {
-        ClockTime.parse(model.snapshot.config.sessions.usualTimeFallback)
+        sessions.usualTimeFallback(in: model.snapshot.config)
     }
     private var rows: [ItemSessionRow] {
         guard sessions.trackedItemID == stored.id else { return [] }
@@ -91,7 +91,7 @@ struct ItemSessionsSection: View {
             .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
         }
         .task(id: stored.id) {
-            await sessions.reload(itemID: stored.id, fallback: fallback)
+            await sessions.reload(itemID: stored.id, usualTimeFallback: fallback)
         }
     }
 
@@ -104,7 +104,7 @@ struct ItemSessionsSection: View {
             .buttonStyle(.bordered)
         } else {
             Button("Allow Calendar Access") {
-                Task { await sessions.requestAccess(fallback: fallback) }
+                Task { await sessions.requestAccess(usualTimeFallback: fallback) }
             }
             .buttonStyle(.bordered)
         }
@@ -163,7 +163,7 @@ struct ItemSessionsSection: View {
             }
             Divider()
             Button("Delete Session", role: .destructive) {
-                Task { await sessions.deleteSession(id: row.session.id, fallback: fallback) }
+                Task { await sessions.deleteSession(id: row.session.id, usualTimeFallback: fallback) }
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -175,9 +175,9 @@ struct ItemSessionsSection: View {
         .accessibilityLabel("Session options")
     }
 
-    private func move(_ session: ReadingSession, to start: Date, lengthMinutes: Int) async {
+    private func move(_ session: Session, to start: Date, lengthMinutes: Int) async {
         do {
-            try await sessions.moveSession(id: session.id, to: start, lengthMinutes: lengthMinutes, fallback: fallback)
+            try await sessions.moveSession(id: session.id, to: start, lengthMinutes: lengthMinutes, usualTimeFallback: fallback)
         } catch {
             // The model already surfaces the calendar error.
         }
@@ -201,18 +201,13 @@ private struct SessionEditorPopover: View {
 
     private var calendar: Calendar { .current }
     private var fallback: ClockTime {
-        ClockTime.parse(model.snapshot.config.sessions.usualTimeFallback)
+        model.sessions.usualTimeFallback(in: model.snapshot.config)
     }
     private var minimumDay: Date {
         calendar.startOfDay(for: Date())
     }
     private var lengthOptions: [Int] {
-        var options = SessionSettings.lengthChoices
-        if !options.contains(lengthMinutes) {
-            options.append(lengthMinutes)
-            options.sort()
-        }
-        return options
+        SessionSettings.lengthOptions(including: lengthMinutes)
     }
     private var start: Date {
         var parts = calendar.dateComponents([.year, .month, .day], from: day)
@@ -227,7 +222,7 @@ private struct SessionEditorPopover: View {
 
     enum Mode {
         case add
-        case move(ReadingSession)
+        case move(Session)
 
         var title: String {
             switch self {
@@ -273,8 +268,12 @@ private struct SessionEditorPopover: View {
                     Text(SessionFormatting.time(start))
                         .monospacedDigit()
                         .frame(minWidth: 48)
-                    Stepper("Time", value: $minuteOfDay, in: 0...(23 * 60 + 45), step: 15)
-                        .labelsHidden()
+                    Stepper(
+                        "Time",
+                        onIncrement: { minuteOfDay = min(23 * 60 + 45, minuteOfDay + 15) },
+                        onDecrement: { minuteOfDay = max(0, minuteOfDay - 15) }
+                    )
+                    .labelsHidden()
                 }
 
                 HStack {
@@ -340,7 +339,7 @@ private struct SessionEditorPopover: View {
         switch mode {
         case .add:
             length = defaultLength > 0 ? defaultLength : 90
-            initial = (try? await model.sessions.nextFreeEvening(lengthMinutes: length, fallback: fallback))
+            initial = (try? await model.sessions.nextFreeEvening(lengthMinutes: length, usualTimeFallback: fallback))
                 ?? calendar.date(byAdding: .day, value: 1, to: Date())
                 ?? Date()
         case .move(let session):
@@ -348,8 +347,8 @@ private struct SessionEditorPopover: View {
             initial = session.start
         }
         lengthMinutes = length
-        let snapped = (Int((Double(clockMinutes(initial)) / 15.0).rounded()) * 15)
-        minuteOfDay = min(23 * 60 + 45, max(0, snapped))
+        let minutes = min(23 * 60 + 45, max(0, clockMinutes(initial)))
+        minuteOfDay = minutes
         let startOfChosenDay = calendar.startOfDay(for: initial)
         day = max(startOfChosenDay, minimumDay)
         ready = true
@@ -381,14 +380,14 @@ private struct SessionEditorPopover: View {
                     title: item.title,
                     start: start,
                     lengthMinutes: lengthMinutes,
-                    fallback: fallback
+                    usualTimeFallback: fallback
                 )
             case .move(let session):
                 try await model.sessions.moveSession(
                     id: session.id,
                     to: start,
                     lengthMinutes: lengthMinutes,
-                    fallback: fallback
+                    usualTimeFallback: fallback
                 )
             }
             dismiss()

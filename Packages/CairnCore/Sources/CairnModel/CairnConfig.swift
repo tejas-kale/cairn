@@ -56,6 +56,16 @@ public struct SessionSettings: Hashable, Codable, Sendable {
 
     public static let lengthChoices = [30, 60, 90, 120]
 
+    /// The length menu, plus `minutes` when the owner has a length outside that list.
+    public static func lengthOptions(including minutes: Int) -> [Int] {
+        var options = lengthChoices
+        if minutes > 0, !options.contains(minutes) {
+            options.append(minutes)
+            options.sort()
+        }
+        return options
+    }
+
     public init(defaultLengthMinutes: Int = 90, usualTimeFallback: String = "21:00") {
         self.defaultLengthMinutes = defaultLengthMinutes
         self.usualTimeFallback = usualTimeFallback
