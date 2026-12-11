@@ -18,8 +18,8 @@ final class LookbackBuilderTests: XCTestCase {
                     origin: .goodreads
                 ),
                 Attempt(
-                    start: .day(year: 2026, month: 10, day: 1),
-                    end: .day(year: 2026, month: 10, day: 12),
+                    start: .day(CalendarDate(year: 2026, month: 10, day: 1)),
+                    end: .day(CalendarDate(year: 2026, month: 10, day: 12)),
                     outcome: .dropped,
                     format: .audiobook,
                     progress: .minutes(120),
@@ -34,11 +34,11 @@ final class LookbackBuilderTests: XCTestCase {
             boundedRun: false,
             attempts: [
                 Attempt(
-                    start: .day(year: 2025, month: 1, day: 1),
+                    start: .day(CalendarDate(year: 2025, month: 1, day: 1)),
                     outcome: nil, // open attempt
                     seasons: [
-                        SeasonFinish(season: 1, end: .day(year: 2025, month: 2, day: 10)),
-                        SeasonFinish(season: 2, end: .day(year: 2026, month: 3, day: 21)),
+                        SeasonFinish(season: 1, end: .day(CalendarDate(year: 2025, month: 2, day: 10))),
+                        SeasonFinish(season: 2, end: .day(CalendarDate(year: 2026, month: 3, day: 21))),
                     ],
                     origin: .cairn
                 )
@@ -50,8 +50,8 @@ final class LookbackBuilderTests: XCTestCase {
             title: "Walked Out",
             attempts: [
                 Attempt(
-                    start: .day(year: 2026, month: 5, day: 4),
-                    end: .day(year: 2026, month: 5, day: 4),
+                    start: .day(CalendarDate(year: 2026, month: 5, day: 4)),
+                    end: .day(CalendarDate(year: 2026, month: 5, day: 4)),
                     outcome: .dropped,
                     origin: .cairn
                 )
@@ -78,7 +78,7 @@ final class LookbackBuilderTests: XCTestCase {
             type: .book,
             title: "Piranesi",
             attempts: [
-                Attempt(end: .day(year: 2015, month: 3, day: 14), outcome: .finished, origin: .cairn)
+                Attempt(end: .day(CalendarDate(year: 2015, month: 3, day: 14)), outcome: .finished, origin: .cairn)
             ]
         )
         let monthBook = Item(
@@ -144,12 +144,12 @@ final class LookbackBuilderTests: XCTestCase {
         let novBook1 = Item(
             type: .book,
             title: "Book One",
-            attempts: [Attempt(end: .day(year: 2026, month: 11, day: 10), outcome: .finished)]
+            attempts: [Attempt(end: .day(CalendarDate(year: 2026, month: 11, day: 10)), outcome: .finished)]
         )
         let novBook2 = Item(
             type: .album,
             title: "Album Two",
-            attempts: [Attempt(end: .day(year: 2026, month: 11, day: 24), outcome: .finished)]
+            attempts: [Attempt(end: .day(CalendarDate(year: 2026, month: 11, day: 24)), outcome: .finished)]
         )
         let novApprox = Item(
             type: .film,
@@ -159,7 +159,7 @@ final class LookbackBuilderTests: XCTestCase {
         let otherYear = Item(
             type: .film,
             title: "2025 Film",
-            attempts: [Attempt(end: .day(year: 2025, month: 11, day: 15), outcome: .finished)]
+            attempts: [Attempt(end: .day(CalendarDate(year: 2025, month: 11, day: 15)), outcome: .finished)]
         )
 
         let today = CalendarDate(year: 2026, month: 11, day: 24)
@@ -218,7 +218,7 @@ final class LookbackBuilderTests: XCTestCase {
         let dropped2020 = Item(
             type: .film,
             title: "Dropped 2020",
-            attempts: [Attempt(end: .day(year: 2020, month: 4, day: 1), outcome: .dropped)]
+            attempts: [Attempt(end: .day(CalendarDate(year: 2020, month: 4, day: 1)), outcome: .dropped)]
         )
         let unknownItem = Item(
             type: .film,
@@ -239,7 +239,7 @@ final class LookbackBuilderTests: XCTestCase {
             title: "Dune",
             attempts: [
                 Attempt(end: .month(year: 2015, month: 6), outcome: .finished, format: .paper, origin: .goodreads),
-                Attempt(end: .day(year: 2026, month: 11, day: 21), outcome: .finished, format: .audiobook, origin: .cairn),
+                Attempt(end: .day(CalendarDate(year: 2026, month: 11, day: 21)), outcome: .finished, format: .audiobook, origin: .cairn),
             ]
         )
         let severance = Item(
@@ -248,10 +248,10 @@ final class LookbackBuilderTests: XCTestCase {
             boundedRun: true,
             attempts: [
                 Attempt(
-                    end: .day(year: 2026, month: 11, day: 21),
+                    end: .day(CalendarDate(year: 2026, month: 11, day: 21)),
                     outcome: .finished,
                     seasons: [
-                        SeasonFinish(season: 2, end: .day(year: 2026, month: 11, day: 21))
+                        SeasonFinish(season: 2, end: .day(CalendarDate(year: 2026, month: 11, day: 21)))
                     ],
                     origin: .cairn
                 )

@@ -129,6 +129,44 @@ final class ConflictResolverTests: XCTestCase {
         XCTAssertTrue(provider.removedOtherVersions)
     }
 
+    func testItemConflictIsMergedInPlaceWithoutAConflictCopy() throws {
+        let dir = try makeTempDir()
+        let staging = try makeTempDir()
+        let currentURL = dir.appendingPathComponent("Middlemarch (1871).md")
+        let id = UUID()
+
+        func book(page: Int, rating: Rating?) -> String {
+            FrontmatterCodec.encode(ItemDocument(item: Item(
+                id: id,
+                type: .book,
+                title: "Middlemarch",
+                length: ItemLength(value: 796, unit: .pages),
+                added: CalendarDate(year: 2026, month: 11, day: 1),
+                rating: rating,
+                attempts: [Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 20)), progress: .page(page))]
+            )))
+        }
+
+        // The phone logged page 312 later; the Mac rated the book earlier while on page 340.
+        try book(page: 312, rating: nil).write(to: currentURL, atomically: true, encoding: .utf8)
+        let macURL = staging.appendingPathComponent("mac.md")
+        try book(page: 340, rating: Rating(value: 4)).write(to: macURL, atomically: true, encoding: .utf8)
+
+        let mac = StubConflictVersion(url: macURL, modificationDate: Date(timeIntervalSince1970: 1_795_521_600))
+        let provider = StubFileVersionProvider(currentDate: Date(timeIntervalSince1970: 1_795_522_200), versions: [mac])
+
+        let outcome = try ConflictResolver.resolve(currentURL, versionProvider: provider, timeZone: utc)
+
+        let resolved = try FrontmatterCodec.decode(String(contentsOf: currentURL, encoding: .utf8)).item
+        XCTAssertEqual(resolved.openAttempt?.progress, .page(340))
+        XCTAssertEqual(resolved.rating, Rating(value: 4))
+        XCTAssertEqual(outcome.conflictFilesCreated, [])
+        XCTAssertEqual(outcome.versionsResolved, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), ["Middlemarch (1871).md"])
+        XCTAssertTrue(mac.isResolved)
+        XCTAssertTrue(provider.removedOtherVersions)
+    }
+
     func testSameSecondConflictsGetUniqueNumericSuffixes() throws {
         let dir = try makeTempDir()
         let staging = try makeTempDir()

@@ -54,7 +54,7 @@ final class MetadataSearchCoordinatorTests: XCTestCase {
         let existingID = UUID()
         let added = CalendarDate(year: 2026, month: 11, day: 1)
         let attempt = Attempt(
-            start: .day(year: 2026, month: 11, day: 10),
+            start: .day(CalendarDate(year: 2026, month: 11, day: 10)),
             format: .paper,
             progress: .page(45),
             origin: .cairn

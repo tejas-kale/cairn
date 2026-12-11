@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import ServiceManagement
 import UniformTypeIdentifiers
 import CairnModel
 import CairnLibrary
@@ -9,6 +10,7 @@ import CairnNotifications
 import CairnMetadata
 import CairnPieces
 import CairnImport
+import CairnSessions
 
 enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case queue
@@ -103,7 +105,68 @@ final class AppModel {
     private var reloadTask: Task<Void, Never>?
     private var pendingSharedURLs: [URL] = []
     private let deadlineScheduler: DeadlineReminderScheduler
+    let sessions = SessionsModel()
     private var pendingOpenItemID: UUID?
+    private var pendingPushDeadlineItemIDs: [UUID] = []
+    private var pendingAddSessionItemIDs: [UUID] = []
+    private let devicePreferences: UserDefaults
+
+    /// Device preference key for "Also notify on this Mac" (spec-v2 §8). Off by default: the iPhone sends.
+    static let alsoNotifyOnThisMacKey = "alsoNotifyOnThisMac"
+
+    /// Device preference key for "Open at login and show Today in the menu bar" (spec-v2 §8). On by default.
+    static let showTodayInMenuBarKey = "showTodayInMenuBar"
+
+    /// The menu bar Today view (spec-v2 §5), rebuilt when the library or the calendar changes.
+    private(set) var today = TodaySnapshot.empty
+    private var todayTask: Task<Void, Never>?
+
+    /// Whether Cairn opens at login and shows Today in the menu bar.
+    var showTodayInMenuBar: Bool {
+        didSet {
+            guard showTodayInMenuBar != oldValue else { return }
+            devicePreferences.set(showTodayInMenuBar, forKey: Self.showTodayInMenuBarKey)
+            updateLoginItem()
+        }
+    }
+
+    /// Registers or removes the login item to match the setting.
+    func updateLoginItem() {
+        let service = SMAppService.mainApp
+        do {
+            if showTodayInMenuBar {
+                if service.status != .enabled { try service.register() }
+            } else if service.status == .enabled {
+                try service.unregister()
+            }
+        } catch {
+            errorMessage = "Could not change Open at login: \(error.localizedDescription)"
+        }
+    }
+
+    /// Rebuilds the Today snapshot from the library and the calendar.
+    func refreshToday() {
+        guard phase != .opening else { return }
+        let items = snapshot.items.map(\.item)
+        let pace = snapshot.config.pace
+        let fallback = sessions.usualTimeFallback(in: snapshot.config)
+        let sessions = sessions
+        todayTask?.cancel()
+        todayTask = Task { @MainActor [weak self] in
+            let built = await sessions.todaySnapshot(items: items, pace: pace, usualTimeFallback: fallback)
+            guard !Task.isCancelled else { return }
+            self?.today = built
+        }
+    }
+
+    /// Whether this Mac sends Cairn's notifications as well as the iPhone (spec-v2 §3).
+    var alsoNotifyOnThisMac: Bool {
+        didSet {
+            guard alsoNotifyOnThisMac != oldValue else { return }
+            devicePreferences.set(alsoNotifyOnThisMac, forKey: Self.alsoNotifyOnThisMacKey)
+            reconcileDeadlineReminders()
+        }
+    }
 
     var location: LibraryLocation? {
         if case .ready(let loc) = phase { loc } else { nil }
@@ -178,8 +241,16 @@ final class AppModel {
         snapshot.items.first { $0.id == id }
     }
 
-    init(deadlineScheduler: DeadlineReminderScheduler = DeadlineReminderScheduler()) {
+    init(
+        deadlineScheduler: DeadlineReminderScheduler = DeadlineReminderScheduler(
+            behindAlertState: UserDefaultsBehindAlertStateStore()
+        ),
+        devicePreferences: UserDefaults = .standard
+    ) {
         self.deadlineScheduler = deadlineScheduler
+        self.devicePreferences = devicePreferences
+        self.alsoNotifyOnThisMac = devicePreferences.bool(forKey: Self.alsoNotifyOnThisMacKey)
+        self.showTodayInMenuBar = devicePreferences.object(forKey: Self.showTodayInMenuBarKey) as? Bool ?? true
 
         let limiter = RateLimiter()
         self.rateLimiter = limiter
@@ -325,14 +396,69 @@ final class AppModel {
         let items = snapshot.items.map(\.item)
         let pace = snapshot.config.pace
         let settings = snapshot.config.deadlineReminders
+        let behindAlerts = snapshot.config.behindAlerts
+        // The iPhone sends Cairn's notifications; this Mac sends them only when the owner asks (spec-v2 §3).
+        let deviceSends = alsoNotifyOnThisMac
         let scheduler = deadlineScheduler
         Task {
             _ = try? await scheduler.reconcile(
                 items: items,
                 pace: pace,
-                settings: settings
+                settings: settings,
+                behindAlerts: behindAlerts,
+                deviceSends: deviceSends
             )
         }
+    }
+
+    /// Behind alert › Push Deadline: moves the deadline to the projected finish + 3 days (spec-v2 §3),
+    /// without opening a window. Waits for the library if it is still opening.
+    func pushDeadlineFromBehindAlert(itemID: UUID, today: CalendarDate = .today()) {
+        guard phase != .opening, libraryStore != nil else {
+            pendingPushDeadlineItemIDs.append(itemID)
+            return
+        }
+        guard let stored = item(for: itemID), let deadline = stored.item.deadline else { return }
+        let status = DeadlineEngine.behindStatus(for: stored.item, pace: snapshot.config.pace, today: today)
+        guard status.state != .none else { return }
+        setDeadline(date: status.pushToDate, note: deadline.note, for: stored)
+    }
+
+    /// Behind alert › Add Session: books the next free evening at the usual time and default length
+    /// (spec-v2 §3), without opening a window. Waits for the library if it is still opening.
+    func addSessionFromBehindAlert(itemID: UUID) {
+        guard phase != .opening, libraryStore != nil else {
+            pendingAddSessionItemIDs.append(itemID)
+            return
+        }
+        guard let item = item(for: itemID)?.item else { return }
+        let config = snapshot.config
+        let sessions = sessions
+        Task { @MainActor [weak self] in
+            do {
+                try await sessions.bookNextFreeEvening(
+                    for: item,
+                    lengthMinutes: config.sessions.defaultLengthMinutes,
+                    usualTimeFallback: sessions.usualTimeFallback(in: config)
+                )
+            } catch {
+                self?.errorMessage = "Could not add a session for \(item.title): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func updateBehindAlerts(_ enabled: Bool) {
+        guard let libraryStore = openLibraryStore() else { return }
+        guard enabled != snapshot.config.behindAlerts else { return }
+        guard saveConfig(
+            in: libraryStore,
+            failureMessage: "Could not save behind alert settings",
+            { $0.behindAlerts = enabled }
+        ) else {
+            return
+        }
+        errorMessage = nil
+        reconcileDeadlineReminders()
     }
 
     func openLibrary() {
@@ -366,12 +492,24 @@ final class AppModel {
                 loadPieceFolders()
                 drainShareInbox()
                 reconcileDeadlineReminders()
+                refreshToday()
+                sessions.onCalendarChange = { [weak self] in self?.refreshToday() }
                 if firstRunGuide == nil, FirstRunGuide.shouldShow(for: snap.config) {
                     firstRunGuide = FirstRunGuide()
                 }
                 if let pendingID = pendingOpenItemID {
                     pendingOpenItemID = nil
                     openItem(id: pendingID)
+                }
+                let pendingPushes = pendingPushDeadlineItemIDs
+                pendingPushDeadlineItemIDs = []
+                for itemID in pendingPushes {
+                    pushDeadlineFromBehindAlert(itemID: itemID)
+                }
+                let pendingAdds = pendingAddSessionItemIDs
+                pendingAddSessionItemIDs = []
+                for itemID in pendingAdds {
+                    addSessionFromBehindAlert(itemID: itemID)
                 }
                 Task { @MainActor [weak self] in
                     await self?.refreshStaleTMDBItems()
@@ -406,6 +544,7 @@ final class AppModel {
                     self.loadPieceFolders()
                 }
                 self.reconcileDeadlineReminders()
+                self.refreshToday()
                 if triggerTMDBRefresh {
                     await self.refreshStaleTMDBItems()
                 }
@@ -1095,6 +1234,31 @@ final class AppModel {
         }
         errorMessage = nil
         reconcileDeadlineReminders()
+    }
+
+    func updateSessionLength(minutes: Int) {
+        guard minutes > 0 else { return }
+        guard let libraryStore = openLibraryStore() else { return }
+        guard minutes != snapshot.config.sessions.defaultLengthMinutes else { return }
+        guard saveConfig(in: libraryStore, failureMessage: "Could not save session settings", {
+            $0.sessions.defaultLengthMinutes = minutes
+        }) else {
+            return
+        }
+        errorMessage = nil
+    }
+
+    /// Pages, episodes or lessons per session (spec-v2 §4), stored in `Cairn.yaml`.
+    func updateAmountPerSession(_ keyPath: WritableKeyPath<SessionSettings, Int>, to amount: Int) {
+        let clamped = min(max(1, amount), 999)
+        guard let libraryStore = openLibraryStore() else { return }
+        guard clamped != snapshot.config.sessions[keyPath: keyPath] else { return }
+        guard saveConfig(in: libraryStore, failureMessage: "Could not save session settings", {
+            $0.sessions[keyPath: keyPath] = clamped
+        }) else {
+            return
+        }
+        errorMessage = nil
     }
 
     func queueAgain(for stored: StoredItem, placement: QueuePlacement) {

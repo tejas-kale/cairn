@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 import CairnLibrary
+import CairnModel
 
-/// Reads the shared iCloud Drive › Cairn library for the iPhone shell. It does not edit items.
+/// Reads and writes the shared iCloud Drive › Cairn library on the iPhone (spec-v2 §6, §7).
 @Observable
 @MainActor
 final class PhoneLibraryModel {
@@ -37,6 +38,60 @@ final class PhoneLibraryModel {
 
     var inProgressRows: [NowListRow] { snapshot.inProgressRows }
     var pausedRows: [NowListRow] { snapshot.pausedRows }
+    var pace: PaceSettings { snapshot.config.pace }
+
+    func item(for id: UUID) -> StoredItem? {
+        snapshot.items.first { $0.id == id }
+    }
+
+    // MARK: - Editing items
+
+    func logProgress(_ progress: AttemptProgress, for id: UUID) {
+        mutate(id) { try $0.logProgress(progress) }
+    }
+
+    /// +1: one day's pace for books, one episode or one lesson.
+    func plusOne(for id: UUID) {
+        guard let position = item(for: id)?.item.progressPosition(pace: pace) else { return }
+        logProgress(position.plusOneProgress, for: id)
+    }
+
+    func pause(_ id: UUID) {
+        mutate(id) { try $0.pause() }
+    }
+
+    func resume(_ id: UUID) {
+        mutate(id) { try $0.resume() }
+    }
+
+    func finish(_ id: UUID, on date: CalendarDate = .today()) {
+        mutate(id) { try $0.finish(on: .day(date)) }
+    }
+
+    func drop(_ id: UUID, on date: CalendarDate = .today()) {
+        mutate(id) { try $0.drop(on: .day(date)) }
+    }
+
+    /// Writes one item file through the same store as the Mac, then reloads.
+    private func mutate(_ id: UUID, transform: (inout Item) throws -> Void) {
+        guard let libraryStore else {
+            errorMessage = "The library is still opening."
+            return
+        }
+        guard let stored = item(for: id) else { return }
+        do {
+            let updated = try libraryStore.mutateItem(stored, transform: transform)
+            if let index = snapshot.items.firstIndex(where: { $0.id == updated.id }) {
+                snapshot.items[index] = updated
+            }
+            if errorMessage?.hasPrefix("Could not save") == true {
+                errorMessage = nil
+            }
+            refresh()
+        } catch {
+            errorMessage = "Could not save \(stored.item.title): \(error.localizedDescription)"
+        }
+    }
 
     func applicationBecameActive() {
         if libraryStore != nil {
@@ -105,7 +160,7 @@ final class PhoneLibraryModel {
         let result = await Task.detached {
             Result {
                 let library = LibraryStore(root: url)
-                // Same open as the Mac: create the folder scaffold if it is missing. Does not edit items.
+                // Same open as the Mac: create the folder scaffold if it is missing.
                 try library.initializeIfNeeded()
                 return try library.loadAll()
             }
@@ -126,12 +181,25 @@ final class PhoneLibraryModel {
 
     private func startWatcher(at location: LibraryLocation, generation: Int) {
         stopWatcher()
-        watcher = LibraryWatcher(location: location) { [weak self] in
-            Task { @MainActor in
-                guard let self, generation == self.generation else { return }
-                self.refresh()
+        watcher = LibraryWatcher(
+            location: location,
+            onChange: { [weak self] in
+                Task { @MainActor in
+                    guard let self, generation == self.generation else { return }
+                    self.refresh()
+                }
+            },
+            onConflicts: { [weak self] urls in
+                // The Mac and iPhone changed an item before iCloud synced: merge without asking (spec-v2 §7).
+                for url in urls {
+                    _ = try? ConflictResolver.resolve(url)
+                }
+                Task { @MainActor in
+                    guard let self, generation == self.generation else { return }
+                    self.refresh()
+                }
             }
-        }
+        )
     }
 
     private func stopWatcher() {

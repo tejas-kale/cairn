@@ -100,6 +100,9 @@ public enum FrontmatterCodec {
         if let progress = a.progress {
             parts.append("progress: \(encodeProgress(progress))")
         }
+        if let logged = a.progressLogged {
+            parts.append("progress_logged: \(YAMLSubset.quote(progressLoggedFormatter.string(from: logged)))")
+        }
         if !a.seasons.isEmpty {
             let encodedSeasons = a.seasons.map { s in
                 "{season: \(s.season), end: \(s.end.rawString ?? "null"), end_precision: \(s.end.precision.rawValue)}"
@@ -364,6 +367,7 @@ public enum FrontmatterCodec {
         let paused = try decodeBool(node["paused"], field: "paused") ?? false
         let format = node["format"]?.stringValue.flatMap { $0.isEmpty ? nil : AttemptFormat(rawValue: $0) }
         let progress = try decodeProgress(node["progress"])
+        let progressLogged = decodeProgressLogged(node["progress_logged"])
         let seasons = try decodeSeasons(node["seasons"])
 
         let origin: Origin
@@ -383,6 +387,7 @@ public enum FrontmatterCodec {
             paused: paused,
             format: format,
             progress: progress,
+            progressLogged: progressLogged,
             seasons: seasons,
             origin: origin
         )
@@ -394,6 +399,18 @@ public enum FrontmatterCodec {
             throw FrontmatterError.invalidValue(field: field, value: node.stringValue ?? "")
         }
         return prec
+    }
+
+    /// `progress_logged` is an ISO 8601 UTC timestamp, such as `"2026-12-11T19:42:00Z"`.
+    private static let progressLoggedFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    /// A hand-edited time that does not parse is dropped rather than failing the item: it only gates behind alerts.
+    private static func decodeProgressLogged(_ node: YAMLSubset.Node?) -> Date? {
+        node?.stringValue.flatMap { progressLoggedFormatter.date(from: $0) }
     }
 
     private static func decodeProgress(_ node: YAMLSubset.Node?) throws -> AttemptProgress? {

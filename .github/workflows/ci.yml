@@ -1,5 +1,5 @@
 # Package tests on macOS (`swift test`) and on an iPhone simulator (`xcodebuild test`),
-# then the existing unsigned Mac app build. Runs on every push to main and every pull request
+# then unsigned Mac and iPhone (simulator) app builds. Runs on every push to main and every pull request
 # (docs-only changes are skipped).
 # CI never signs, archives, releases, or deploys. Releases go out from the nightly TestFlight
 # workflow or scripts/release.sh. See docs/ci.md.
@@ -48,3 +48,5 @@ jobs:
         run: xcodegen generate
       - name: Build the Mac app (unsigned)
         run: xcodebuild -project Cairn.xcodeproj -scheme Cairn -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO TMDB_API_KEY=build-check-placeholder build -quiet
+      - name: Build the iPhone app (unsigned, simulator)
+        run: xcodebuild -project Cairn.xcodeproj -scheme CairniPhone -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build -quiet

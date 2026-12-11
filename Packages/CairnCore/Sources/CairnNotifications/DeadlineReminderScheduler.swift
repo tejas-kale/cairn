@@ -2,39 +2,52 @@ import Foundation
 import CairnModel
 import CairnQueue
 
-/// Plans and reconciles local Mac deadline reminders on items' start-by dates (spec §7).
+/// Plans and reconciles Cairn's local notifications: deadline reminders on items' start-by dates (spec §7)
+/// and behind alerts (spec-v2 §3). Each kind keeps its own identifier namespace, so one never touches the other.
 public actor DeadlineReminderScheduler {
     private let client: any NotificationCenterClient
     private let calendar: Calendar
+    private let behindAlertState: any BehindAlertStateStore
 
     public init(
         client: any NotificationCenterClient = UserNotificationCenterClient(),
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        behindAlertState: any BehindAlertStateStore = InMemoryBehindAlertStateStore()
     ) {
         self.client = client
         self.calendar = calendar
+        self.behindAlertState = behindAlertState
     }
 
     /// The most recent reconcile; each new call waits for it so overlapping calls apply in call order.
     private var lastReconcile: Task<Void, Never>?
 
-    /// Reconciles pending `cairn.deadline.*` notifications with the current planned set.
+    /// Reconciles pending `cairn.deadline.*` and `cairn.behind.*` notifications with the current planned set.
     /// Calls run one at a time in call order, so the latest call's state always wins.
+    ///
+    /// - Parameters:
+    ///   - behindAlerts: whether behind alerts are on (`Cairn.yaml`).
+    ///   - deviceSends: whether this device sends Cairn's notifications (spec-v2 §3). When it does not,
+    ///     nothing is planned and pending notifications of both kinds are removed.
     @discardableResult
     public func reconcile(
         items: [Item],
         pace: PaceSettings = .default,
         settings: DeadlineReminderSettings = .default,
+        behindAlerts: Bool = false,
+        deviceSends: Bool = true,
         today: CalendarDate? = nil,
         now: Date = Date()
-    ) async throws -> [ScheduledDeadlineNotification] {
+    ) async throws -> [ScheduledNotification] {
         let previous = lastReconcile
-        let work = Task { () async throws -> [ScheduledDeadlineNotification] in
+        let work = Task { () async throws -> [ScheduledNotification] in
             await previous?.value
             return try await self.performReconcile(
                 items: items,
                 pace: pace,
                 settings: settings,
+                behindAlerts: behindAlerts,
+                deviceSends: deviceSends,
                 today: today,
                 now: now
             )
@@ -47,40 +60,61 @@ public actor DeadlineReminderScheduler {
         items: [Item],
         pace: PaceSettings,
         settings: DeadlineReminderSettings,
+        behindAlerts: Bool,
+        deviceSends: Bool,
         today: CalendarDate?,
         now: Date
-    ) async throws -> [ScheduledDeadlineNotification] {
-        let planned = Self.plannedNotifications(
+    ) async throws -> [ScheduledNotification] {
+        let effectiveToday = today ?? CalendarDate(date: now, calendar: calendar)
+        let deadlinePlanned = deviceSends ? Self.plannedNotifications(
             items: items,
             pace: pace,
             settings: settings,
-            today: today,
+            today: effectiveToday,
             now: now,
             calendar: calendar
-        )
+        ) : []
+        let behindPlan = deviceSends && behindAlerts ? BehindAlertPlanner.plan(
+            items: items,
+            pace: pace,
+            state: behindAlertState.load(),
+            alertTime: settings.time,
+            today: effectiveToday,
+            now: now,
+            calendar: calendar
+        ) : nil
+        let planned = deadlinePlanned + (behindPlan?.alerts ?? [])
 
         let pendingIDs = await client.pendingNotificationIdentifiers()
-        let staleDeadlineIDs = pendingIDs.filter {
-            $0.hasPrefix(ScheduledDeadlineNotification.identifierPrefix)
+        let staleIDs = pendingIDs.filter {
+            $0.hasPrefix(ScheduledNotification.deadlineIdentifierPrefix)
+                || $0.hasPrefix(ScheduledNotification.behindIdentifierPrefix)
         }
 
         if planned.isEmpty {
-            if !staleDeadlineIDs.isEmpty {
-                client.removePending(identifiers: staleDeadlineIDs)
+            if !staleIDs.isEmpty {
+                client.removePending(identifiers: staleIDs)
+            }
+            if let behindPlan {
+                behindAlertState.save(behindPlan.state)
             }
             return []
         }
 
         let granted = try await client.requestAuthorization()
-        if !staleDeadlineIDs.isEmpty {
-            client.removePending(identifiers: staleDeadlineIDs)
+        if !staleIDs.isEmpty {
+            client.removePending(identifiers: staleIDs)
         }
         guard granted else {
+            // Nothing reached the owner, so the behind-alert state stays as it was.
             return []
         }
 
         for notification in planned {
             try await client.add(notification)
+        }
+        if let behindPlan {
+            behindAlertState.save(behindPlan.state)
         }
         return planned
     }
@@ -93,13 +127,13 @@ public actor DeadlineReminderScheduler {
         today: CalendarDate? = nil,
         now: Date = Date(),
         calendar: Calendar = .current
-    ) -> [ScheduledDeadlineNotification] {
+    ) -> [ScheduledNotification] {
         guard settings.enabled else { return [] }
 
         let effectiveToday = today ?? CalendarDate(date: now, calendar: calendar)
         let (hour, minute) = parseTime(settings.time)
 
-        let candidates: [(startBy: CalendarDate, notification: ScheduledDeadlineNotification)] = items.compactMap { item in
+        let candidates: [(startBy: CalendarDate, notification: ScheduledNotification)] = items.compactMap { item in
             guard item.status == .queued,
                   let deadline = item.deadline,
                   let startBy = DeadlineEngine.startByDate(for: item, pace: pace, calendar: calendar),
@@ -119,7 +153,7 @@ public actor DeadlineReminderScheduler {
                 return nil
             }
 
-            let notification = ScheduledDeadlineNotification(
+            let notification = ScheduledNotification.deadlineReminder(
                 itemID: item.id,
                 body: bodyText(for: item, deadline: deadline),
                 fireDateComponents: components

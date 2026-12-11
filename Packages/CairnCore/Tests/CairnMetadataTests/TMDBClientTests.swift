@@ -376,7 +376,7 @@ final class TMDBClientTests: XCTestCase {
         let fixedID = UUID()
         let oldRefreshed = CalendarDate(year: 2026, month: 1, day: 1)
         let newRefreshed = CalendarDate(year: 2026, month: 11, day: 24)
-        let attempt = Attempt(start: .day(year: 2026, month: 11, day: 1), outcome: .finished, origin: .cairn)
+        let attempt = Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 1)), outcome: .finished, origin: .cairn)
         let rating = Rating(value: 8, scale: 10, origin: .imdb)
         let deadline = Deadline(date: CalendarDate(year: 2026, month: 12, day: 1), note: "rewatch")
 

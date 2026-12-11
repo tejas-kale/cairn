@@ -166,8 +166,8 @@ final class IMDbImporterTests: XCTestCase {
         XCTAssertEqual(inception.rating, Rating(value: 9, scale: 10, origin: .imdb))
         // Exactly 2 day-precision completions from checkins, NO extra .unknown attempt from ratings!
         XCTAssertEqual(inception.attempts, [
-            Attempt(start: .unknown, end: .day(year: 2020, month: 3, day: 14), outcome: .finished, origin: .imdb),
-            Attempt(start: .unknown, end: .day(year: 2024, month: 8, day: 10), outcome: .finished, origin: .imdb),
+            Attempt(start: .unknown, end: .day(CalendarDate(year: 2020, month: 3, day: 14)), outcome: .finished, origin: .imdb),
+            Attempt(start: .unknown, end: .day(CalendarDate(year: 2024, month: 8, day: 10)), outcome: .finished, origin: .imdb),
         ])
 
         let matrix = try XCTUnwrap(snapshot.items.first { $0.item.ids["imdb"] == "tt0133093" }?.item)
@@ -175,7 +175,7 @@ final class IMDbImporterTests: XCTestCase {
         XCTAssertFalse(matrix.queued)
         XCTAssertEqual(matrix.added, CalendarDate(year: 2021, month: 2, day: 1))
         XCTAssertEqual(matrix.attempts, [
-            Attempt(start: .unknown, end: .day(year: 2023, month: 11, day: 5), outcome: .finished, origin: .imdb),
+            Attempt(start: .unknown, end: .day(CalendarDate(year: 2023, month: 11, day: 5)), outcome: .finished, origin: .imdb),
         ])
     }
 
@@ -253,7 +253,7 @@ final class IMDbImporterTests: XCTestCase {
         XCTAssertEqual(got.rating, Rating(value: 9, scale: 10, origin: .imdb))
         // Episode check-ins start the series; they never finish it.
         XCTAssertEqual(got.attempts, [
-            Attempt(start: .day(year: 2024, month: 4, day: 1), origin: .imdb)
+            Attempt(start: .day(CalendarDate(year: 2024, month: 4, day: 1)), origin: .imdb)
         ])
         XCTAssertEqual(got.status, .inProgress)
 
@@ -293,7 +293,7 @@ final class IMDbImporterTests: XCTestCase {
         _ = try store.addItem(ItemDocument(item: Item(
             type: .series, title: "Game of Thrones", ids: ["tmdb": "1399", "imdb": "tt0944947"],
             added: CalendarDate(year: 2024, month: 1, day: 1), queued: true,
-            attempts: [Attempt(start: .day(year: 2024, month: 5, day: 1), origin: .cairn)]
+            attempts: [Attempt(start: .day(CalendarDate(year: 2024, month: 5, day: 1)), origin: .cairn)]
         )), queuePosition: .bottom)
         let importer = makeImporter(root: root, handler: Self.gameOfThronesHandler)
         let checkins = """
@@ -309,7 +309,7 @@ final class IMDbImporterTests: XCTestCase {
         let first = try await importer.importCSVs(ratings: ratings, checkins: checkins)
         XCTAssertEqual(first.updatedCount, 1)
         let series = try XCTUnwrap(try store.loadAll().items.first?.item)
-        XCTAssertEqual(series.attempts, [Attempt(start: .day(year: 2024, month: 4, day: 1), origin: .cairn)])
+        XCTAssertEqual(series.attempts, [Attempt(start: .day(CalendarDate(year: 2024, month: 4, day: 1)), origin: .cairn)])
         XCTAssertNil(series.rating)
         XCTAssertTrue(series.queued)
 
@@ -321,7 +321,7 @@ final class IMDbImporterTests: XCTestCase {
         let root = try makeTempDir()
         let store = LibraryStore(root: root)
         let finishedWatch = Attempt(
-            start: .day(year: 2024, month: 4, day: 1), end: .day(year: 2024, month: 6, day: 1),
+            start: .day(CalendarDate(year: 2024, month: 4, day: 1)), end: .day(CalendarDate(year: 2024, month: 6, day: 1)),
             outcome: .finished, origin: .imdb
         )
         _ = try store.addItem(ItemDocument(item: Item(
@@ -402,7 +402,7 @@ final class IMDbImporterTests: XCTestCase {
         XCTAssertEqual(resolved1.item.rating, Rating(value: 8, scale: 10, origin: .imdb))
         XCTAssertEqual(resolved1.item.status, .done)
         XCTAssertEqual(resolved1.item.attempts, [
-            Attempt(start: .unknown, end: .day(year: 2024, month: 6, day: 12), outcome: .finished, origin: .imdb)
+            Attempt(start: .unknown, end: .day(CalendarDate(year: 2024, month: 6, day: 12)), outcome: .finished, origin: .imdb)
         ])
 
         // 2. Resolve tt9000002 by hand as a series
@@ -503,8 +503,8 @@ final class IMDbImporterTests: XCTestCase {
         XCTAssertEqual(inception.rating, Rating(value: 3, scale: 5, origin: .cairn))
         XCTAssertFalse(inception.queued)
         XCTAssertEqual(inception.attempts, [
-            Attempt(start: .unknown, end: .day(year: 2020, month: 3, day: 14), outcome: .finished, origin: .imdb),
-            Attempt(start: .unknown, end: .day(year: 2025, month: 1, day: 1), outcome: .finished, origin: .imdb),
+            Attempt(start: .unknown, end: .day(CalendarDate(year: 2020, month: 3, day: 14)), outcome: .finished, origin: .imdb),
+            Attempt(start: .unknown, end: .day(CalendarDate(year: 2025, month: 1, day: 1)), outcome: .finished, origin: .imdb),
         ])
 
         // Running the same export a third time changes nothing.
@@ -517,7 +517,7 @@ final class IMDbImporterTests: XCTestCase {
     func testRatedTitleTheOwnerAlreadyFinishedGetsNoExtraUnknownAttempt() async throws {
         let root = try makeTempDir()
         let store = LibraryStore(root: root)
-        let finished = Attempt(start: .unknown, end: .day(year: 2019, month: 6, day: 1), outcome: .finished, origin: .cairn)
+        let finished = Attempt(start: .unknown, end: .day(CalendarDate(year: 2019, month: 6, day: 1)), outcome: .finished, origin: .cairn)
         _ = try store.addItem(ItemDocument(item: Item(
             type: .film, title: "Inception", ids: ["imdb": "tt1375666"],
             added: CalendarDate(year: 2019, month: 1, day: 1), attempts: [finished]

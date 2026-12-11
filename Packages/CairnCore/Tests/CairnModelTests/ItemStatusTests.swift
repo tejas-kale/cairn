@@ -11,7 +11,7 @@ final class ItemStatusTests: XCTestCase {
 
     func testOpenAttemptNotPausedDerivesInProgress() {
         let attempt = Attempt(
-            start: .day(year: 2026, month: 11, day: 20),
+            start: .day(CalendarDate(year: 2026, month: 11, day: 20)),
             origin: .cairn
         )
         let item = Item(type: .book, title: "Dune", added: fixedDate, attempts: [attempt])
@@ -20,7 +20,7 @@ final class ItemStatusTests: XCTestCase {
 
     func testOpenAttemptPausedDerivesPaused() {
         let attempt = Attempt(
-            start: .day(year: 2026, month: 11, day: 20),
+            start: .day(CalendarDate(year: 2026, month: 11, day: 20)),
             paused: true,
             origin: .cairn
         )
@@ -41,8 +41,8 @@ final class ItemStatusTests: XCTestCase {
 
     func testLatestAttemptDroppedDerivesDropped() {
         let attempt = Attempt(
-            start: .day(year: 2026, month: 10, day: 1),
-            end: .day(year: 2026, month: 10, day: 15),
+            start: .day(CalendarDate(year: 2026, month: 10, day: 1)),
+            end: .day(CalendarDate(year: 2026, month: 10, day: 15)),
             outcome: .dropped,
             progress: .page(120),
             origin: .cairn
@@ -60,22 +60,22 @@ final class ItemStatusTests: XCTestCase {
         let droppedRequeued = Item(type: .film, title: "Heat", added: fixedDate, queued: true, attempts: [dropped])
         XCTAssertEqual(droppedRequeued.status, .queued)
 
-        let open = Attempt(start: .day(year: 2026, month: 11, day: 20), paused: false, origin: .cairn)
+        let open = Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 20)), paused: false, origin: .cairn)
         let openQueued = Item(type: .book, title: "Dune", added: fixedDate, queued: true, attempts: [open])
         XCTAssertEqual(openQueued.status, .queued)
 
-        let paused = Attempt(start: .day(year: 2026, month: 11, day: 20), paused: true, origin: .cairn)
+        let paused = Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 20)), paused: true, origin: .cairn)
         let pausedQueued = Item(type: .book, title: "Dune", added: fixedDate, queued: true, attempts: [paused])
         XCTAssertEqual(pausedQueued.status, .queued)
     }
 
     func testMultipleAttemptsUseLatestAttempt() {
         let first = Attempt(start: .unknown, end: .year(year: 2015), outcome: .finished, origin: .goodreads)
-        let second = Attempt(start: .day(year: 2026, month: 11, day: 20), format: .audiobook, origin: .cairn)
+        let second = Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 20)), format: .audiobook, origin: .cairn)
         let rereading = Item(type: .book, title: "Dune", added: fixedDate, attempts: [first, second])
         XCTAssertEqual(rereading.status, .inProgress)
 
-        let thirdDropped = Attempt(start: .day(year: 2026, month: 11, day: 20), end: .day(year: 2026, month: 11, day: 24), outcome: .dropped, origin: .cairn)
+        let thirdDropped = Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 20)), end: .day(CalendarDate(year: 2026, month: 11, day: 24)), outcome: .dropped, origin: .cairn)
         let droppedAfterFinished = Item(type: .book, title: "Dune", added: fixedDate, attempts: [first, thirdDropped])
         XCTAssertEqual(droppedAfterFinished.status, .dropped)
     }

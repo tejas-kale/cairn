@@ -43,6 +43,8 @@ targets:
         product: CairnLookback
       - package: CairnCore
         product: CairnImport
+      - package: CairnCore
+        product: CairnSessions
       - target: CairnShareExtension
         embed: true
     settings:
@@ -68,6 +70,7 @@ targets:
         com.apple.security.files.user-selected.read-write: true
         com.apple.security.files.bookmarks.app-scope: true
         com.apple.security.network.client: true
+        com.apple.security.personal-information.calendars: true
         com.apple.developer.icloud-container-identifiers:
           - iCloud.com.tejaskale.cairn
         com.apple.developer.ubiquity-container-identifiers:
@@ -111,6 +114,8 @@ targets:
         product: CairnModel
       - package: CairnCore
         product: CairnLibrary
+      - package: CairnCore
+        product: CairnQueue
     settings:
       base:
         PRODUCT_NAME: Cairn

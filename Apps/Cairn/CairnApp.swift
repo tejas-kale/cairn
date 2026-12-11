@@ -10,11 +10,25 @@ struct CairnApp: App {
         NotificationDelegate.shared.configure()
     }
 
+    /// Add Session and Push Deadline from a behind alert work without opening the item.
+    /// A push that arrives earlier waits in the delegate, and one before the library opens waits in the model.
+    private func connectBehindAlertActions() {
+        let model = model
+        NotificationDelegate.shared.setPushDeadlineHandler { itemID in
+            model.pushDeadlineFromBehindAlert(itemID: itemID)
+        }
+        NotificationDelegate.shared.setAddSessionHandler { itemID in
+            model.addSessionFromBehindAlert(itemID: itemID)
+        }
+    }
+
     var body: some Scene {
         Window("Cairn", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 760, minHeight: 500)
                 .onAppear {
+                    connectBehindAlertActions()
+                    model.updateLoginItem()
                     NotificationDelegate.shared.setOpenItemHandler { itemID in
                         openWindow(id: "main")
                         NSApp.activate(ignoringOtherApps: true)
@@ -71,5 +85,15 @@ struct CairnApp: App {
         Settings {
             SettingsView(model: model)
         }
+
+        MenuBarExtra(isInserted: Binding(
+            get: { model.showTodayInMenuBar },
+            set: { model.showTodayInMenuBar = $0 }
+        )) {
+            TodayPanel(model: model)
+        } label: {
+            TodayMenuBarIcon(needsAttention: model.today.attentionCount > 0)
+        }
+        .menuBarExtraStyle(.window)
     }
 }

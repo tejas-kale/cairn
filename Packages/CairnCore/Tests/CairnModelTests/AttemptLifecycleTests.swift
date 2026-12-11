@@ -13,8 +13,8 @@ final class AttemptLifecycleTests: XCTestCase {
             title: "Dune",
             added: today,
             attempts: [
-                Attempt(start: .day(year: 2026, month: 1, day: 1), end: .day(year: 2026, month: 1, day: 10), outcome: .dropped, progress: .page(80), origin: .cairn),
-                Attempt(start: .day(year: 2026, month: 11, day: 1), progress: .page(30), origin: .cairn),
+                Attempt(start: .day(CalendarDate(year: 2026, month: 1, day: 1)), end: .day(CalendarDate(year: 2026, month: 1, day: 10)), outcome: .dropped, progress: .page(80), origin: .cairn),
+                Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 1)), progress: .page(30), origin: .cairn),
             ]
         )
         XCTAssertEqual(openAndDropped.completions, [])
@@ -27,12 +27,12 @@ final class AttemptLifecycleTests: XCTestCase {
             added: today,
             attempts: [
                 Attempt(start: .unknown, end: .month(year: 2015, month: 6), outcome: .finished, format: .paper, origin: .goodreads),
-                Attempt(start: .day(year: 2026, month: 11, day: 1), end: .day(year: 2026, month: 11, day: 20), outcome: .finished, format: .audiobook, origin: .cairn),
+                Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 1)), end: .day(CalendarDate(year: 2026, month: 11, day: 20)), outcome: .finished, format: .audiobook, origin: .cairn),
             ]
         )
         XCTAssertEqual(book.completions, [
             Completion(date: .month(year: 2015, month: 6), season: nil, format: .paper, origin: .goodreads),
-            Completion(date: .day(year: 2026, month: 11, day: 20), season: nil, format: .audiobook, origin: .cairn),
+            Completion(date: .day(CalendarDate(year: 2026, month: 11, day: 20)), season: nil, format: .audiobook, origin: .cairn),
         ])
         XCTAssertEqual(book.completions.map(\.precision), [.month, .day])
 
@@ -43,12 +43,12 @@ final class AttemptLifecycleTests: XCTestCase {
             added: today,
             attempts: [
                 Attempt(
-                    start: .day(year: 2025, month: 1, day: 1),
-                    end: .day(year: 2025, month: 6, day: 1),
+                    start: .day(CalendarDate(year: 2025, month: 1, day: 1)),
+                    end: .day(CalendarDate(year: 2025, month: 6, day: 1)),
                     outcome: .finished,
                     seasons: [
                         SeasonFinish(season: 1, end: .year(year: 2023)),
-                        SeasonFinish(season: 2, end: .day(year: 2025, month: 6, day: 1)),
+                        SeasonFinish(season: 2, end: .day(CalendarDate(year: 2025, month: 6, day: 1))),
                     ],
                     origin: .cairn
                 ),
@@ -56,8 +56,8 @@ final class AttemptLifecycleTests: XCTestCase {
         )
         XCTAssertEqual(series.completions, [
             Completion(date: .year(year: 2023), season: 1, format: nil, origin: .cairn),
-            Completion(date: .day(year: 2025, month: 6, day: 1), season: 2, format: nil, origin: .cairn),
-            Completion(date: .day(year: 2025, month: 6, day: 1), season: nil, format: nil, origin: .cairn),
+            Completion(date: .day(CalendarDate(year: 2025, month: 6, day: 1)), season: 2, format: nil, origin: .cairn),
+            Completion(date: .day(CalendarDate(year: 2025, month: 6, day: 1)), season: nil, format: nil, origin: .cairn),
         ])
     }
 
@@ -69,7 +69,7 @@ final class AttemptLifecycleTests: XCTestCase {
         XCTAssertEqual(book.status, .inProgress)
         XCTAssertEqual(book.attempts, [
             Attempt(
-                start: .day(year: 2026, month: 11, day: 24),
+                start: .day(CalendarDate(year: 2026, month: 11, day: 24)),
                 format: .audiobook,
                 origin: .cairn
             ),
@@ -166,12 +166,12 @@ final class AttemptLifecycleTests: XCTestCase {
             XCTAssertEqual(error as? AttemptError, .invalidSeasonNumber)
         }
 
-        try series.addSeasonFinish(season: 1, on: .day(year: 2026, month: 11, day: 22))
+        try series.addSeasonFinish(season: 1, on: .day(CalendarDate(year: 2026, month: 11, day: 22)))
         XCTAssertEqual(series.attempts[0].seasons, [
-            SeasonFinish(season: 1, end: .day(year: 2026, month: 11, day: 22)),
+            SeasonFinish(season: 1, end: .day(CalendarDate(year: 2026, month: 11, day: 22))),
         ])
         XCTAssertEqual(series.completions, [
-            Completion(date: .day(year: 2026, month: 11, day: 22), season: 1, format: nil, origin: .cairn),
+            Completion(date: .day(CalendarDate(year: 2026, month: 11, day: 22)), season: 1, format: nil, origin: .cairn),
         ])
         XCTAssertEqual(series.status, .inProgress)
     }

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import CairnLibrary
 import CairnModel
+import CairnSessions
 import CairnQueue
 
 struct ItemDetailView: View {
@@ -16,6 +17,9 @@ struct ItemDetailView: View {
     @State private var showingDropPopover = false
     @State private var showingDeadlinePopover = false
     @State private var showingPushDeadlinePopover = false
+    @State private var showingAddSessionPopover = false
+    /// After Push Only: the shortfall for the new date, shown until Done (spec-v2 §4).
+    @State private var pushedNeeds: PushedNeeds?
 
     private var stored: StoredItem? {
         model.item(for: itemID)
@@ -32,6 +36,8 @@ struct ItemDetailView: View {
                         actionsSection(stored: stored)
                         Divider()
                         deadlineSection(stored: stored)
+                        Divider()
+                        ItemSessionsSection(model: model, stored: stored)
                         Divider()
                         metadataSection(stored: stored)
                         Divider()
@@ -362,17 +368,65 @@ struct ItemDetailView: View {
                                 .foregroundStyle(.orange)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Button("Add Session") {
+                                showingAddSessionPopover = true
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(model.sessions.selectedCalendar == nil)
+                            .popover(isPresented: $showingAddSessionPopover) {
+                                SessionEditorPopover(model: model, item: item, mode: .add)
+                            }
                             Button("Push Deadline…") {
                                 showingPushDeadlinePopover = true
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                             .popover(isPresented: $showingPushDeadlinePopover) {
-                                PushDeadlinePopover(title: prompt.pushTitle, message: prompt.pushReason) {
-                                    // setDeadline keeps the note and reschedules the deadline reminder from the new start-by date, as in v1.
+                                PushDeadlinePopover(
+                                    model: model,
+                                    item: item,
+                                    pushTo: behind.pushToDate,
+                                    title: prompt.pushTitle,
+                                    message: prompt.pushReason
+                                ) { needs in
+                                    // Booked sessions stay where they are; setDeadline keeps the note and
+                                    // reschedules the deadline reminder from the new start-by date, as in v1.
                                     model.setDeadline(date: behind.pushToDate, note: deadline.note, for: stored)
+                                    if let needs, needs.more > 0 {
+                                        pushedNeeds = PushedNeeds(itemID: item.id, more: needs.more)
+                                    }
                                 }
                             }
+                        }
+                        .padding(.top, 2)
+                    }
+
+                    if let pushed = pushedNeeds, pushed.itemID == item.id {
+                        Divider()
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark")
+                                .font(.caption)
+                            Text("Deadline moved. You need about \(pushed.more) more \(pushed.more == 1 ? "session" : "sessions").")
+                                .font(.caption)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Add \(pushed.more) \(pushed.more == 1 ? "Session" : "Sessions")") {
+                                Task {
+                                    try? await model.sessions.addSessions(
+                                        count: pushed.more,
+                                        for: item,
+                                        lengthMinutes: model.snapshot.config.sessions.defaultLengthMinutes,
+                                        usualTimeFallback: model.sessions.usualTimeFallback(in: model.snapshot.config)
+                                    )
+                                    pushedNeeds = nil
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(model.sessions.selectedCalendar == nil)
+                            Button("Done") { pushedNeeds = nil }
+                                .buttonStyle(.borderless)
+                                .controlSize(.small)
                         }
                         .padding(.top, 2)
                     }
@@ -631,7 +685,7 @@ private struct DeadlineEditorPopover: View {
     }
 }
 
-private struct StatusCapsule: View {
+struct StatusCapsule: View {
     let title: String
 
     var body: some View {
@@ -644,12 +698,29 @@ private struct StatusCapsule: View {
     }
 }
 
-private struct PushDeadlinePopover: View {
+struct PushedNeeds: Equatable {
+    var itemID: UUID
+    var more: Int
+}
+
+/// Push Deadline… (spec-v2 §4): the new date, why, the sessions-needed sentence, and
+/// Cancel, Push Only and Push & Add N. Booked sessions stay where they are.
+struct PushDeadlinePopover: View {
     @Environment(\.dismiss) private var dismiss
 
+    let model: AppModel
+    let item: Item
+    let pushTo: CalendarDate
     let title: String
     let message: String
-    let onConfirm: () -> Void
+    /// Called after the push with the sessions needed for the new date, when Cairn could count them.
+    let onPush: (SessionsNeeded?) -> Void
+
+    @State private var needs: SessionsNeeded?
+    @State private var isAdding = false
+
+    private var settings: SessionSettings { model.snapshot.config.sessions }
+    private var amount: Int { SessionNeeds.amountPerSession(for: item, settings: settings) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -662,18 +733,47 @@ private struct PushDeadlinePopover: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if let needs {
+                Text(needs.sentence(amount: amount, unit: SessionNeeds.unitName(for: item, amount: amount)))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
-                Button("Push Deadline") {
-                    onConfirm()
+                Button("Push Only") {
+                    onPush(needs)
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
+                if let needs, needs.more > 0, model.sessions.selectedCalendar != nil {
+                    Button("Push & Add \(needs.more)") {
+                        Task { await pushAndAdd(needs.more) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isAdding)
+                }
             }
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: 360)
+        .task {
+            needs = await model.sessions.sessionsNeeded(for: item, settings: settings, before: pushTo)
+        }
+    }
+
+    private func pushAndAdd(_ count: Int) async {
+        isAdding = true
+        defer { isAdding = false }
+        onPush(nil)
+        try? await model.sessions.addSessions(
+            count: count,
+            for: item,
+            lengthMinutes: settings.defaultLengthMinutes,
+            usualTimeFallback: model.sessions.usualTimeFallback(in: model.snapshot.config)
+        )
+        dismiss()
     }
 }
 

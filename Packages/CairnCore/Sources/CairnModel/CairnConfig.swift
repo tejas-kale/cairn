@@ -47,31 +47,79 @@ public struct SiteLists: Hashable, Codable, Sendable {
     public static let `default` = SiteLists()
 }
 
+/// Session defaults stored in `Cairn.yaml` (spec v2 §8).
+/// A booked session is a calendar event and is never written here.
+public struct SessionSettings: Hashable, Codable, Sendable {
+    public var defaultLengthMinutes: Int
+    /// `HH:mm` used only when the owner has no recent sessions. The usual time itself is learned.
+    public var usualTimeFallback: String
+
+    public static let lengthChoices = [30, 60, 90, 120]
+
+    /// The length menu, plus `minutes` when the owner has a length outside that list.
+    public static func lengthOptions(including minutes: Int) -> [Int] {
+        var options = lengthChoices
+        if minutes > 0, !options.contains(minutes) {
+            options.append(minutes)
+            options.sort()
+        }
+        return options
+    }
+
+    /// How much one session gets through, per type (spec-v2 §4). An assumption the owner can change.
+    public var pagesPerSession: Int
+    public var episodesPerSession: Int
+    public var lessonsPerSession: Int
+
+    public init(
+        defaultLengthMinutes: Int = 90,
+        usualTimeFallback: String = "21:00",
+        pagesPerSession: Int = 45,
+        episodesPerSession: Int = 2,
+        lessonsPerSession: Int = 1
+    ) {
+        self.defaultLengthMinutes = defaultLengthMinutes
+        self.usualTimeFallback = usualTimeFallback
+        self.pagesPerSession = pagesPerSession
+        self.episodesPerSession = episodesPerSession
+        self.lessonsPerSession = lessonsPerSession
+    }
+
+    public static let `default` = SessionSettings()
+}
+
 /// Library-wide settings stored in `Cairn.yaml` (spec §4, §11).
 public struct CairnConfig: Hashable, Sendable {
     public var pace: PaceSettings
     public var deadlineReminders: DeadlineReminderSettings
+    public var sessions: SessionSettings
     public var siteLists: SiteLists
     public var ignoredIDs: [String: [String]]
     public var importPreferences: [String: String]
     public var firstRunCompleted: Bool
+    /// Whether behind alerts are on (spec-v2 §8). Which device sends them is a device preference, not stored here.
+    public var behindAlerts: Bool
     public var extraSettings: [String]
 
     public init(
         pace: PaceSettings = .default,
         deadlineReminders: DeadlineReminderSettings = .default,
+        sessions: SessionSettings = .default,
         siteLists: SiteLists = .default,
         ignoredIDs: [String: [String]] = [:],
         importPreferences: [String: String] = [:],
         firstRunCompleted: Bool = false,
+        behindAlerts: Bool = true,
         extraSettings: [String] = []
     ) {
         self.pace = pace
         self.deadlineReminders = deadlineReminders
+        self.sessions = sessions
         self.siteLists = siteLists
         self.ignoredIDs = ignoredIDs
         self.importPreferences = importPreferences
         self.firstRunCompleted = firstRunCompleted
+        self.behindAlerts = behindAlerts
         self.extraSettings = extraSettings
     }
 
@@ -116,7 +164,8 @@ public struct CairnConfig: Hashable, Sendable {
 /// Encodes and decodes `Cairn.yaml` while preserving unknown top-level settings.
 public enum CairnConfigCodec {
     private static let knownKeys: Set<String> = [
-        "pace", "deadline_reminders", "site_lists", "ignored_ids", "import_preferences", "first_run_completed",
+        "pace", "deadline_reminders", "sessions", "site_lists", "ignored_ids", "import_preferences", "first_run_completed",
+        "behind_alerts",
     ]
 
     public static func encode(_ config: CairnConfig) -> String {
@@ -129,6 +178,13 @@ public enum CairnConfigCodec {
         lines.append("deadline_reminders:")
         lines.append("  enabled: \(config.deadlineReminders.enabled ? "true" : "false")")
         lines.append("  time: \(YAMLSubset.quote(config.deadlineReminders.time))")
+
+        lines.append("sessions:")
+        lines.append("  default_length_minutes: \(config.sessions.defaultLengthMinutes)")
+        lines.append("  usual_time_fallback: \(YAMLSubset.quote(config.sessions.usualTimeFallback))")
+        lines.append("  pages_per_session: \(config.sessions.pagesPerSession)")
+        lines.append("  episodes_per_session: \(config.sessions.episodesPerSession)")
+        lines.append("  lessons_per_session: \(config.sessions.lessonsPerSession)")
 
         lines.append("site_lists:")
         lines.append("  video: \(formatStringList(config.siteLists.video))")
@@ -156,6 +212,7 @@ public enum CairnConfigCodec {
         }
 
         lines.append("first_run_completed: \(config.firstRunCompleted ? "true" : "false")")
+        lines.append("behind_alerts: \(config.behindAlerts ? "true" : "false")")
         lines.append(contentsOf: config.extraSettings)
         return lines.joined(separator: "\n") + "\n"
     }
@@ -193,6 +250,24 @@ public enum CairnConfigCodec {
             }
         }
 
+        if let sessionsNode = parsed["sessions"], sessionsNode != .null {
+            if let v = sessionsNode["default_length_minutes"]?.stringValue, let n = Int(v), n > 0 {
+                config.sessions.defaultLengthMinutes = n
+            }
+            if let v = sessionsNode["pages_per_session"]?.stringValue, let n = Int(v), n > 0 {
+                config.sessions.pagesPerSession = n
+            }
+            if let v = sessionsNode["episodes_per_session"]?.stringValue, let n = Int(v), n > 0 {
+                config.sessions.episodesPerSession = n
+            }
+            if let v = sessionsNode["lessons_per_session"]?.stringValue, let n = Int(v), n > 0 {
+                config.sessions.lessonsPerSession = n
+            }
+            if let t = sessionsNode["usual_time_fallback"]?.stringValue, !t.isEmpty {
+                config.sessions.usualTimeFallback = t
+            }
+        }
+
         if let sitesNode = parsed["site_lists"], sitesNode != .null {
             if let list = decodeStringList(sitesNode["video"]) { config.siteLists.video = list }
             if let list = decodeStringList(sitesNode["episode"]) { config.siteLists.episode = list }
@@ -217,6 +292,10 @@ public enum CairnConfigCodec {
 
         if let firstRun = parsed["first_run_completed"]?.stringValue?.lowercased() {
             config.firstRunCompleted = (firstRun == "true" || firstRun == "yes")
+        }
+
+        if let behind = parsed["behind_alerts"]?.stringValue?.lowercased() {
+            config.behindAlerts = (behind == "true" || behind == "yes")
         }
 
         return config

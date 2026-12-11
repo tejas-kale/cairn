@@ -11,6 +11,8 @@ final class ConfigAndQueueCodecTests: XCTestCase {
         XCTAssertTrue(yaml.contains("lessons_per_two_days: 1"))
         XCTAssertTrue(yaml.contains("enabled: true"))
         XCTAssertTrue(yaml.contains("time: \"09:00\""))
+        XCTAssertTrue(yaml.contains("default_length_minutes: 90"))
+        XCTAssertTrue(yaml.contains("usual_time_fallback: \"21:00\""))
         XCTAssertTrue(yaml.contains("first_run_completed: false"))
 
         let decoded = try CairnConfigCodec.decode(yaml)
@@ -60,6 +62,21 @@ final class ConfigAndQueueCodecTests: XCTestCase {
 
         let redecoded = try CairnConfigCodec.decode(reencoded)
         XCTAssertEqual(redecoded, decoded)
+    }
+
+    func testSessionSettingsRoundTripAndDefaultWhenMissing() throws {
+        var config = CairnConfig.default
+        XCTAssertEqual(config.sessions.defaultLengthMinutes, 90)
+        XCTAssertEqual(config.sessions.usualTimeFallback, "21:00")
+
+        config.sessions.defaultLengthMinutes = 60
+        config.sessions.usualTimeFallback = "20:30"
+        let decoded = try CairnConfigCodec.decode(CairnConfigCodec.encode(config))
+        XCTAssertEqual(decoded.sessions.defaultLengthMinutes, 60)
+        XCTAssertEqual(decoded.sessions.usualTimeFallback, "20:30")
+
+        let missing = try CairnConfigCodec.decode("pace:\n  pages_per_day: 30\n")
+        XCTAssertEqual(missing.sessions, .default)
     }
 
     func testQueueCodecEmptyAndOrderedUUIDs() throws {

@@ -71,12 +71,12 @@ final class FrontmatterCodecTests: XCTestCase {
                     origin: .imdb
                 ),
                 Attempt(
-                    start: .day(year: 2026, month: 11, day: 20),
+                    start: .day(CalendarDate(year: 2026, month: 11, day: 20)),
                     paused: true,
                     format: .paper,
                     progress: .seasonEpisode(season: 2, episode: 5),
                     seasons: [
-                        SeasonFinish(season: 1, end: .day(year: 2026, month: 11, day: 22))
+                        SeasonFinish(season: 1, end: .day(CalendarDate(year: 2026, month: 11, day: 22)))
                     ],
                     origin: .cairn
                 ),
@@ -179,7 +179,7 @@ final class FrontmatterCodecTests: XCTestCase {
         XCTAssertEqual(decoded.item.length, ItemLength(value: 387, unit: .pages))
         XCTAssertEqual(decoded.item.deadline, Deadline(date: CalendarDate(year: 2027, month: 1, day: 10), note: "winter reading"))
         XCTAssertEqual(decoded.item.attempts.count, 1)
-        XCTAssertEqual(decoded.item.attempts[0].start, .day(year: 2026, month: 11, day: 20))
+        XCTAssertEqual(decoded.item.attempts[0].start, .day(CalendarDate(year: 2026, month: 11, day: 20)))
         XCTAssertEqual(decoded.item.attempts[0].format, .audiobook)
         XCTAssertEqual(decoded.item.attempts[0].progress, .minutes(140))
         XCTAssertEqual(decoded.item.status, .inProgress)

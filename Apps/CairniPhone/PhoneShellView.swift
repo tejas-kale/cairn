@@ -105,6 +105,9 @@ private struct NowPage: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .navigationDestination(for: UUID.self) { id in
+                PhoneItemPage(model: model, itemID: id)
+            }
         }
     }
 
@@ -112,7 +115,9 @@ private struct NowPage: View {
     private func nowSection(_ title: String, rows: [NowListRow]) -> some View {
         Section {
             ForEach(rows) { row in
-                NowRow(row: row)
+                NavigationLink(value: row.id) {
+                    NowRow(row: row)
+                }
             }
         } header: {
             Text(title)
@@ -166,7 +171,7 @@ private struct NowProgressBar: View {
     }
 }
 
-private struct TypeTile: View {
+struct TypeTile: View {
     let type: ItemType
 
     var body: some View {
