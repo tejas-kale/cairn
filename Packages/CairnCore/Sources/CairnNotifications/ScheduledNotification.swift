@@ -60,7 +60,7 @@ public struct ScheduledNotification: Equatable, Hashable, Sendable {
         )
     }
 
-    /// A behind alert (GLOSSARY.md: Behind alert), offering Push Deadline and Open.
+    /// A behind alert (GLOSSARY.md: Behind alert), offering Add Session, Push Deadline and Open.
     /// Each level has its own identifier, so a "will miss" alert planned for later never replaces
     /// the "behind" alert delivered now.
     public static func behindAlert(
@@ -104,9 +104,11 @@ public struct ScheduledNotification: Equatable, Hashable, Sendable {
     }
 }
 
-/// The behind alert's actions category (spec-v2 §3). Add Session joins it with sessions (#48).
+/// The behind alert's actions category (spec-v2 §3).
 public enum BehindAlertCategory {
     public static let identifier = "cairn.behind"
+    /// Books the next free evening at the usual time and default length without bringing Cairn forward.
+    public static let addSessionAction = "cairn.behind.add-session"
     /// Moves the deadline to the projected finish + 3 days without bringing Cairn forward.
     public static let pushDeadlineAction = "cairn.behind.push-deadline"
     /// Opens the item page.

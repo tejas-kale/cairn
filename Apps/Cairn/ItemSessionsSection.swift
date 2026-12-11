@@ -4,7 +4,7 @@ import CairnLibrary
 import CairnModel
 import CairnSessions
 
-/// Upcoming sessions on the Mac item page, with Add Session and a per-session reschedule menu.
+/// Missed and upcoming sessions on the Mac item page, with Add Session and a per-session reschedule menu.
 struct ItemSessionsSection: View {
     let model: AppModel
     let stored: StoredItem
@@ -20,6 +20,14 @@ struct ItemSessionsSection: View {
     private var rows: [ItemSessionRow] {
         guard sessions.trackedItemID == stored.id else { return [] }
         return sessions.rows
+    }
+    private var missedRows: [ItemSessionRow] {
+        guard sessions.trackedItemID == stored.id else { return [] }
+        return sessions.missedRows
+    }
+    /// Reload when the item changes, and when progress is logged (it can clear a missed session).
+    private var reloadID: String {
+        "\(stored.id.uuidString)-\(item.lastProgressLogged?.timeIntervalSince1970 ?? 0)"
     }
 
     var body: some View {
@@ -61,18 +69,24 @@ struct ItemSessionsSection: View {
                         .padding(.vertical, 6)
                     accessButton
                         .padding(.bottom, 4)
-                } else if sessions.isLoadingSessions && rows.isEmpty {
+                } else if sessions.isLoadingSessions && rows.isEmpty && missedRows.isEmpty {
                     ProgressView()
                         .controlSize(.small)
                         .padding(.vertical, 6)
-                } else if rows.isEmpty {
+                } else if rows.isEmpty && missedRows.isEmpty {
                     Text("No sessions booked. Sessions are events in your \(sessions.selectedCalendar?.title ?? "calendar") calendar.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 6)
                 } else {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    ForEach(Array(missedRows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 {
+                            Divider()
+                        }
+                        missedRow(row)
+                    }
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 || !missedRows.isEmpty {
                             Divider()
                         }
                         sessionRow(row)
@@ -91,8 +105,8 @@ struct ItemSessionsSection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
         }
-        .task(id: stored.id) {
-            await sessions.reload(itemID: stored.id, usualTimeFallback: fallback)
+        .task(id: reloadID) {
+            await sessions.reload(item: item, usualTimeFallback: fallback)
         }
     }
 
@@ -122,6 +136,57 @@ struct ItemSessionsSection: View {
                 .foregroundStyle(.secondary)
             Spacer()
             sessionMenu(row)
+        }
+        .padding(.vertical, 6)
+        .popover(
+            isPresented: Binding(
+                get: { movingSession?.id == row.session.id },
+                set: { if !$0 { movingSession = nil } }
+            ),
+            arrowEdge: .top
+        ) {
+            SessionEditorPopover(model: model, item: item, mode: .move(row.session))
+        }
+    }
+
+    /// A missed session: "missed" capsule and a split button, Move to <next free evening> ▾ (spec-v2 §4).
+    private func missedRow(_ row: ItemSessionRow) -> some View {
+        HStack(spacing: 10) {
+            Text(SessionFormatting.time(row.session.start))
+                .font(.callout.weight(.semibold))
+                .monospacedDigit()
+                .frame(width: 48, alignment: .leading)
+            Text("\(SessionFormatting.day(row.session.start)) · \(SessionFormatting.length(minutes: row.session.lengthMinutes))")
+                .foregroundStyle(.secondary)
+            StatusCapsule(title: "missed")
+            Spacer()
+            Menu {
+                Button {
+                    Task { await move(row.session, to: row.tomorrow, lengthMinutes: row.session.lengthMinutes) }
+                } label: {
+                    Text("Tomorrow, same time")
+                    if let clash = row.tomorrowClash {
+                        Text("Clashes with \(clash)")
+                            .foregroundStyle(.orange)
+                    }
+                }
+                Button("Choose…") {
+                    showingAdd = false
+                    movingSession = row.session
+                }
+                Divider()
+                Button("Delete", role: .destructive) {
+                    Task { await sessions.deleteSession(id: row.session.id, usualTimeFallback: fallback) }
+                }
+            } label: {
+                Text("Move to \(SessionFormatting.weekdayAndTime(row.nextFree))")
+            } primaryAction: {
+                Task { await move(row.session, to: row.nextFree, lengthMinutes: row.session.lengthMinutes) }
+            }
+            .menuStyle(.button)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize()
         }
         .padding(.vertical, 6)
         .popover(
@@ -188,7 +253,7 @@ struct ItemSessionsSection: View {
     }
 }
 
-private struct SessionEditorPopover: View {
+struct SessionEditorPopover: View {
     @Environment(\.dismiss) private var dismiss
 
     let model: AppModel
@@ -437,6 +502,15 @@ enum CalendarPrivacySettings {
 }
 
 enum SessionFormatting {
+    /// "Tue 21:00", for Move to buttons.
+    static func weekdayAndTime(_ date: Date, calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_GB")
+        formatter.dateFormat = "EEE"
+        return "\(formatter.string(from: date)) \(time(date, calendar: calendar))"
+    }
+
     static func time(_ date: Date, calendar: Calendar = .current) -> String {
         let hour = calendar.component(.hour, from: date)
         let minute = calendar.component(.minute, from: date)

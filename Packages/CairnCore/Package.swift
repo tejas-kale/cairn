@@ -24,7 +24,7 @@ let package = Package(
         .target(name: "CairnPieces", dependencies: ["CairnModel", "CairnLibrary"]),
         .target(name: "CairnLookback", dependencies: ["CairnModel"]),
         .target(name: "CairnImport", dependencies: ["CairnModel", "CairnLibrary", "CairnMetadata", "CairnQueue"]),
-        .target(name: "CairnSessions", dependencies: ["CairnModel"]),
+        .target(name: "CairnSessions", dependencies: ["CairnModel", "CairnQueue"]),
         .testTarget(name: "CairnModelTests", dependencies: ["CairnModel"]),
         .testTarget(name: "CairnLibraryTests", dependencies: ["CairnLibrary", "CairnModel"]),
         .testTarget(name: "CairnQueueTests", dependencies: ["CairnQueue", "CairnModel"]),
@@ -37,6 +37,6 @@ let package = Package(
             dependencies: ["CairnImport", "CairnModel", "CairnLibrary", "CairnMetadata", "CairnQueue"],
             resources: [.copy("Fixtures")]
         ),
-        .testTarget(name: "CairnSessionsTests", dependencies: ["CairnSessions", "CairnModel"]),
+        .testTarget(name: "CairnSessionsTests", dependencies: ["CairnSessions", "CairnModel", "CairnQueue"]),
     ]
 )

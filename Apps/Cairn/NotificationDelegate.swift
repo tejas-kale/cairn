@@ -11,6 +11,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     private var pendingItemID: UUID?
     private var pushDeadlineHandler: ((UUID) -> Void)?
     private var pendingPushItemIDs: [UUID] = []
+    private var addSessionHandler: ((UUID) -> Void)?
+    private var pendingAddSessionItemIDs: [UUID] = []
 
     private override init() {
         super.init()
@@ -21,12 +23,16 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([Self.behindAlertCategory])
     }
 
-    /// The behind alert's actions (spec-v2 §3). Push Deadline works without bringing Cairn forward.
-    /// Add Session joins with missed sessions (#48).
+    /// The behind alert's actions (spec-v2 §3). Add Session and Push Deadline work without bringing Cairn forward.
     static var behindAlertCategory: UNNotificationCategory {
         UNNotificationCategory(
             identifier: BehindAlertCategory.identifier,
             actions: [
+                UNNotificationAction(
+                    identifier: BehindAlertCategory.addSessionAction,
+                    title: "Add Session",
+                    options: []
+                ),
                 UNNotificationAction(
                     identifier: BehindAlertCategory.pushDeadlineAction,
                     title: "Push Deadline",
@@ -48,6 +54,21 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         let pending = pendingPushItemIDs
         pendingPushItemIDs = []
         pending.forEach(handler)
+    }
+
+    func setAddSessionHandler(_ handler: @escaping (UUID) -> Void) {
+        addSessionHandler = handler
+        let pending = pendingAddSessionItemIDs
+        pendingAddSessionItemIDs = []
+        pending.forEach(handler)
+    }
+
+    private func handleAddSession(_ itemID: UUID) {
+        if let addSessionHandler {
+            addSessionHandler(itemID)
+        } else {
+            pendingAddSessionItemIDs.append(itemID)
+        }
     }
 
     private func handlePushDeadline(_ itemID: UUID) {
@@ -96,6 +117,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
                 switch action {
                 case BehindAlertCategory.pushDeadlineAction:
                     self.handlePushDeadline(itemID)
+                case BehindAlertCategory.addSessionAction:
+                    self.handleAddSession(itemID)
                 case UNNotificationDismissActionIdentifier:
                     break
                 default:

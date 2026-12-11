@@ -106,6 +106,7 @@ final class AppModel {
     let sessions = SessionsModel()
     private var pendingOpenItemID: UUID?
     private var pendingPushDeadlineItemIDs: [UUID] = []
+    private var pendingAddSessionItemIDs: [UUID] = []
     private let devicePreferences: UserDefaults
 
     /// Device preference key for "Also notify on this Mac" (spec-v2 §8). Off by default: the iPhone sends.
@@ -375,6 +376,29 @@ final class AppModel {
         setDeadline(date: status.pushToDate, note: deadline.note, for: stored)
     }
 
+    /// Behind alert › Add Session: books the next free evening at the usual time and default length
+    /// (spec-v2 §3), without opening a window. Waits for the library if it is still opening.
+    func addSessionFromBehindAlert(itemID: UUID) {
+        guard phase != .opening, libraryStore != nil else {
+            pendingAddSessionItemIDs.append(itemID)
+            return
+        }
+        guard let item = item(for: itemID)?.item else { return }
+        let config = snapshot.config
+        let sessions = sessions
+        Task { @MainActor [weak self] in
+            do {
+                try await sessions.bookNextFreeEvening(
+                    for: item,
+                    lengthMinutes: config.sessions.defaultLengthMinutes,
+                    usualTimeFallback: sessions.usualTimeFallback(in: config)
+                )
+            } catch {
+                self?.errorMessage = "Could not add a session for \(item.title): \(error.localizedDescription)"
+            }
+        }
+    }
+
     func updateBehindAlerts(_ enabled: Bool) {
         guard let libraryStore = openLibraryStore() else { return }
         guard enabled != snapshot.config.behindAlerts else { return }
@@ -431,6 +455,11 @@ final class AppModel {
                 pendingPushDeadlineItemIDs = []
                 for itemID in pendingPushes {
                     pushDeadlineFromBehindAlert(itemID: itemID)
+                }
+                let pendingAdds = pendingAddSessionItemIDs
+                pendingAddSessionItemIDs = []
+                for itemID in pendingAdds {
+                    addSessionFromBehindAlert(itemID: itemID)
                 }
                 Task { @MainActor [weak self] in
                     await self?.refreshStaleTMDBItems()
@@ -1162,6 +1191,19 @@ final class AppModel {
         guard minutes != snapshot.config.sessions.defaultLengthMinutes else { return }
         guard saveConfig(in: libraryStore, failureMessage: "Could not save session settings", {
             $0.sessions.defaultLengthMinutes = minutes
+        }) else {
+            return
+        }
+        errorMessage = nil
+    }
+
+    /// Pages, episodes or lessons per session (spec-v2 §4), stored in `Cairn.yaml`.
+    func updateAmountPerSession(_ keyPath: WritableKeyPath<SessionSettings, Int>, to amount: Int) {
+        let clamped = min(max(1, amount), 999)
+        guard let libraryStore = openLibraryStore() else { return }
+        guard clamped != snapshot.config.sessions[keyPath: keyPath] else { return }
+        guard saveConfig(in: libraryStore, failureMessage: "Could not save session settings", {
+            $0.sessions[keyPath: keyPath] = clamped
         }) else {
             return
         }

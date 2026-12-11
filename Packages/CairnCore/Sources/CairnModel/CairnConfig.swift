@@ -66,9 +66,23 @@ public struct SessionSettings: Hashable, Codable, Sendable {
         return options
     }
 
-    public init(defaultLengthMinutes: Int = 90, usualTimeFallback: String = "21:00") {
+    /// How much one session gets through, per type (spec-v2 §4). An assumption the owner can change.
+    public var pagesPerSession: Int
+    public var episodesPerSession: Int
+    public var lessonsPerSession: Int
+
+    public init(
+        defaultLengthMinutes: Int = 90,
+        usualTimeFallback: String = "21:00",
+        pagesPerSession: Int = 45,
+        episodesPerSession: Int = 2,
+        lessonsPerSession: Int = 1
+    ) {
         self.defaultLengthMinutes = defaultLengthMinutes
         self.usualTimeFallback = usualTimeFallback
+        self.pagesPerSession = pagesPerSession
+        self.episodesPerSession = episodesPerSession
+        self.lessonsPerSession = lessonsPerSession
     }
 
     public static let `default` = SessionSettings()
@@ -168,6 +182,9 @@ public enum CairnConfigCodec {
         lines.append("sessions:")
         lines.append("  default_length_minutes: \(config.sessions.defaultLengthMinutes)")
         lines.append("  usual_time_fallback: \(YAMLSubset.quote(config.sessions.usualTimeFallback))")
+        lines.append("  pages_per_session: \(config.sessions.pagesPerSession)")
+        lines.append("  episodes_per_session: \(config.sessions.episodesPerSession)")
+        lines.append("  lessons_per_session: \(config.sessions.lessonsPerSession)")
 
         lines.append("site_lists:")
         lines.append("  video: \(formatStringList(config.siteLists.video))")
@@ -236,6 +253,15 @@ public enum CairnConfigCodec {
         if let sessionsNode = parsed["sessions"], sessionsNode != .null {
             if let v = sessionsNode["default_length_minutes"]?.stringValue, let n = Int(v), n > 0 {
                 config.sessions.defaultLengthMinutes = n
+            }
+            if let v = sessionsNode["pages_per_session"]?.stringValue, let n = Int(v), n > 0 {
+                config.sessions.pagesPerSession = n
+            }
+            if let v = sessionsNode["episodes_per_session"]?.stringValue, let n = Int(v), n > 0 {
+                config.sessions.episodesPerSession = n
+            }
+            if let v = sessionsNode["lessons_per_session"]?.stringValue, let n = Int(v), n > 0 {
+                config.sessions.lessonsPerSession = n
             }
             if let t = sessionsNode["usual_time_fallback"]?.stringValue, !t.isEmpty {
                 config.sessions.usualTimeFallback = t

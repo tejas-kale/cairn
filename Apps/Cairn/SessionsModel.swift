@@ -31,7 +31,10 @@ final class SessionsModel {
     private(set) var selectedCalendarID: String?
     private(set) var usualTime = UsualTime(time: .fallback, isLearned: false)
     private(set) var rows: [ItemSessionRow] = []
+    /// The tracked item's missed sessions (spec-v2 §4): ended with no progress logged since they started.
+    private(set) var missedRows: [ItemSessionRow] = []
     private(set) var trackedItemID: UUID?
+    private var trackedItem: Item?
     private(set) var isResolvingAccess = false
     private(set) var isLoadingSessions = false
     private(set) var statusMessage: String?
@@ -68,6 +71,7 @@ final class SessionsModel {
         guard access == .full else {
             calendars = []
             rows = []
+            missedRows = []
             return
         }
         await loadCalendarsAndUsualTime()
@@ -84,8 +88,8 @@ final class SessionsModel {
         guard access == .full else { return }
         await loadCalendarsAndUsualTime()
         startObserving()
-        if let trackedItemID {
-            await reload(itemID: trackedItemID, usualTimeFallback: fallback)
+        if let trackedItem {
+            await reload(item: trackedItem, usualTimeFallback: fallback)
         }
     }
 
@@ -95,13 +99,16 @@ final class SessionsModel {
         defaults.set(id, forKey: Self.calendarIDDefaultsKey)
     }
 
-    func reload(itemID: UUID, usualTimeFallback fallback: ClockTime) async {
+    func reload(item: Item, usualTimeFallback fallback: ClockTime) async {
+        let itemID = item.id
         reloadToken += 1
         let token = reloadToken
-        if rows.first?.session.itemID != itemID {
+        if trackedItemID != itemID {
             rows = []
+            missedRows = []
         }
         trackedItemID = itemID
+        trackedItem = item
         isLoadingSessions = true
         defer {
             if token == reloadToken {
@@ -113,9 +120,20 @@ final class SessionsModel {
         let planner = makePlanner()
         do {
             let sessions = try await planner.upcomingSessions(for: itemID)
+            let missed = try await planner.missedSessions(for: item)
             guard token == reloadToken else { return }
             var built: [ItemSessionRow] = []
-            for session in sessions {
+            var builtMissed: [ItemSessionRow] = []
+            for session in missed {
+                let tomorrow = planner.tomorrowSameTime(as: session.start)
+                let clash = try await planner.clashingEventTitle(at: tomorrow, length: session.length, ignoring: session.id)
+                let next = try await planner.nextFreeEvening(length: session.length, ignoring: session.id)
+                guard token == reloadToken else { return }
+                builtMissed.append(ItemSessionRow(session: session, tomorrow: tomorrow, tomorrowClash: clash, nextFree: next))
+            }
+            // A missed session has ended, so it is never also upcoming.
+            let missedIDs = Set(missed.map(\.id))
+            for session in sessions where !missedIDs.contains(session.id) && session.end > planner.now {
                 let tomorrow = planner.tomorrowSameTime(as: session.start)
                 let clash = try await planner.clashingEventTitle(
                     at: tomorrow,
@@ -137,6 +155,7 @@ final class SessionsModel {
             guard token == reloadToken else { return }
             usualTime = learned
             rows = built
+            missedRows = builtMissed
             statusMessage = nil
         } catch {
             guard token == reloadToken else { return }
@@ -204,9 +223,48 @@ final class SessionsModel {
         }
     }
 
+    /// The sessions `item` needs by `date`, and how many are booked by then (spec-v2 §4).
+    func sessionsNeeded(for item: Item, settings: SessionSettings, before date: CalendarDate) async -> SessionsNeeded? {
+        guard access == .full else { return nil }
+        return try? await makePlanner().sessionsNeeded(for: item, settings: settings, before: date)
+    }
+
+    /// Books `count` sessions at successive next free evenings, at the usual time and default length.
+    func addSessions(
+        count: Int,
+        for item: Item,
+        lengthMinutes: Int,
+        usualTimeFallback fallback: ClockTime
+    ) async throws {
+        lastFallback = fallback
+        guard count > 0 else { return }
+        guard let calendarID = selectedCalendarID else { throw CalendarClientError.calendarNotFound }
+        do {
+            try await makePlanner().addSessions(
+                count: count,
+                for: item,
+                length: TimeInterval(lengthMinutes * 60),
+                calendarID: calendarID
+            )
+            statusMessage = nil
+        } catch {
+            statusMessage = error.localizedDescription
+            throw error
+        }
+        await refreshAfterEdit(usualTimeFallback: fallback)
+    }
+
+    /// Behind alert › Add Session: the next free evening at the usual time (spec-v2 §3). Asks for
+    /// calendar access first if needed, without opening a window.
+    func bookNextFreeEvening(for item: Item, lengthMinutes: Int, usualTimeFallback fallback: ClockTime) async throws {
+        await prepare(usualTimeFallback: fallback)
+        guard access == .full else { throw CalendarClientError.accessDenied }
+        try await addSessions(count: 1, for: item, lengthMinutes: lengthMinutes, usualTimeFallback: fallback)
+    }
+
     private func refreshAfterEdit(usualTimeFallback fallback: ClockTime) async {
-        if let trackedItemID {
-            await reload(itemID: trackedItemID, usualTimeFallback: fallback)
+        if let trackedItem {
+            await reload(item: trackedItem, usualTimeFallback: fallback)
         } else if access == .full {
             usualTime = (try? await makePlanner().usualTime()) ?? usualTime
         }
@@ -259,8 +317,8 @@ final class SessionsModel {
         observation = client.observeChanges { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                if let itemID = self.trackedItemID {
-                    await self.reload(itemID: itemID, usualTimeFallback: self.lastFallback)
+                if let item = self.trackedItem {
+                    await self.reload(item: item, usualTimeFallback: self.lastFallback)
                 } else {
                     await self.prepare(usualTimeFallback: self.lastFallback)
                 }

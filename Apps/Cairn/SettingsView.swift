@@ -121,6 +121,13 @@ struct SettingsView: View {
         )
     }
 
+    private func amountBinding(_ keyPath: WritableKeyPath<SessionSettings, Int>) -> Binding<Int> {
+        Binding(
+            get: { model.snapshot.config.sessions[keyPath: keyPath] },
+            set: { model.updateAmountPerSession(keyPath, to: $0) }
+        )
+    }
+
     private var calendarSelection: Binding<String> {
         Binding(
             get: { sessions.selectedCalendarID ?? "" },
@@ -241,6 +248,10 @@ struct SettingsView: View {
                     Text(usualTimeLabel)
                         .foregroundStyle(.secondary)
                 }
+
+                paceRow("Pages per session", range: 1...999, value: amountBinding(\.pagesPerSession))
+                paceRow("Episodes per session", range: 1...99, value: amountBinding(\.episodesPerSession))
+                paceRow("Lessons per session", range: 1...99, value: amountBinding(\.lessonsPerSession))
             } header: {
                 Text("Reading Sessions")
             } footer: {
