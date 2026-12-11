@@ -298,6 +298,8 @@ public struct Attempt: Hashable, Codable, Sendable {
     public var paused: Bool
     public var format: AttemptFormat?
     public var progress: AttemptProgress?
+    /// When progress was last logged on this attempt. Logging progress resets a behind alert (spec-v2 §3).
+    public var progressLogged: Date?
     public var seasons: [SeasonFinish]
     public var origin: Origin
 
@@ -308,6 +310,7 @@ public struct Attempt: Hashable, Codable, Sendable {
         paused: Bool = false,
         format: AttemptFormat? = nil,
         progress: AttemptProgress? = nil,
+        progressLogged: Date? = nil,
         seasons: [SeasonFinish] = [],
         origin: Origin = .cairn
     ) {
@@ -317,6 +320,7 @@ public struct Attempt: Hashable, Codable, Sendable {
         self.paused = paused
         self.format = format
         self.progress = progress
+        self.progressLogged = progressLogged
         self.seasons = seasons
         self.origin = origin
     }
@@ -557,6 +561,11 @@ public struct Item: Hashable, Sendable {
         openAttemptIndex.map { attempts[$0] }
     }
 
+    /// When progress was last logged on the open attempt, if ever.
+    public var lastProgressLogged: Date? {
+        openAttempt?.progressLogged
+    }
+
     /// Whether a new attempt can be started (no open attempt currently exists).
     public var canStartNewAttempt: Bool {
         openAttemptIndex == nil
@@ -650,7 +659,7 @@ public struct Item: Hashable, Sendable {
     }
 
     /// Records progress on the current open attempt, validating the unit for this item type (spec §3).
-    public mutating func logProgress(_ progress: AttemptProgress) throws {
+    public mutating func logProgress(_ progress: AttemptProgress, at loggedAt: Date = Date()) throws {
         guard let idx = openAttemptIndex else {
             throw AttemptError.noOpenAttempt
         }
@@ -658,6 +667,7 @@ public struct Item: Hashable, Sendable {
             throw AttemptError.unsupportedProgressUnit(type)
         }
         attempts[idx].progress = progress
+        attempts[idx].progressLogged = loggedAt
     }
 
     /// Records a finished season on the current open series attempt (spec §3).

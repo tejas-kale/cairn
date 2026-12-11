@@ -55,6 +55,8 @@ public struct CairnConfig: Hashable, Sendable {
     public var ignoredIDs: [String: [String]]
     public var importPreferences: [String: String]
     public var firstRunCompleted: Bool
+    /// Whether behind alerts are on (spec-v2 §8). Which device sends them is a device preference, not stored here.
+    public var behindAlerts: Bool
     public var extraSettings: [String]
 
     public init(
@@ -64,6 +66,7 @@ public struct CairnConfig: Hashable, Sendable {
         ignoredIDs: [String: [String]] = [:],
         importPreferences: [String: String] = [:],
         firstRunCompleted: Bool = false,
+        behindAlerts: Bool = true,
         extraSettings: [String] = []
     ) {
         self.pace = pace
@@ -72,6 +75,7 @@ public struct CairnConfig: Hashable, Sendable {
         self.ignoredIDs = ignoredIDs
         self.importPreferences = importPreferences
         self.firstRunCompleted = firstRunCompleted
+        self.behindAlerts = behindAlerts
         self.extraSettings = extraSettings
     }
 
@@ -117,6 +121,7 @@ public struct CairnConfig: Hashable, Sendable {
 public enum CairnConfigCodec {
     private static let knownKeys: Set<String> = [
         "pace", "deadline_reminders", "site_lists", "ignored_ids", "import_preferences", "first_run_completed",
+        "behind_alerts",
     ]
 
     public static func encode(_ config: CairnConfig) -> String {
@@ -156,6 +161,7 @@ public enum CairnConfigCodec {
         }
 
         lines.append("first_run_completed: \(config.firstRunCompleted ? "true" : "false")")
+        lines.append("behind_alerts: \(config.behindAlerts ? "true" : "false")")
         lines.append(contentsOf: config.extraSettings)
         return lines.joined(separator: "\n") + "\n"
     }
@@ -217,6 +223,10 @@ public enum CairnConfigCodec {
 
         if let firstRun = parsed["first_run_completed"]?.stringValue?.lowercased() {
             config.firstRunCompleted = (firstRun == "true" || firstRun == "yes")
+        }
+
+        if let behind = parsed["behind_alerts"]?.stringValue?.lowercased() {
+            config.behindAlerts = (behind == "true" || behind == "yes")
         }
 
         return config
