@@ -462,10 +462,10 @@ enum SessionFormatting {
 
     static func length(minutes: Int) -> String {
         switch minutes {
-        case 30: "30 min"
-        case 60: "1 hour"
-        case 90: "1½ hours"
-        case 120: "2 hours"
+        case 30: return "30 min"
+        case 60: return "1 hour"
+        case 90: return "1½ hours"
+        case 120: return "2 hours"
         default:
             if minutes > 0, minutes % 60 == 0 {
                 let hours = minutes / 60
