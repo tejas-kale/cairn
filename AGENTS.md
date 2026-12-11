@@ -2,7 +2,7 @@
 
 A native SwiftUI Mac app, a companion to Deepwell, for keeping track of books, films and series, albums and podcasts, and courses you want to get through, with a look-back history of what you have finished.
 
-Status: planned, not yet built. `spec.md` is the v1 spec; build from it. The planning map is the GitHub issue labelled `wayfinder:map`, and each spec section links the ticket behind it. Terms are in `GLOSSARY.md`.
+Status: v1 is built (PR #38). `spec.md` is the v1 spec. `spec-v2.md` adds behind alerts, sessions, the menu bar Today view and the iPhone app on top of v1. The planning map is the GitHub issue labelled `wayfinder:map`, and each spec section links the ticket behind it. Terms are in `GLOSSARY.md`.
 
 ## Issue tracker
 
