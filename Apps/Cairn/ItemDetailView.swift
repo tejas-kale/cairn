@@ -327,15 +327,7 @@ struct ItemDetailView: View {
                 let startBy = DeadlineEngine.startByDate(for: item, pace: pace)
                 let daysNeeded = DeadlineEngine.daysRequired(for: item, pace: pace)
                 let behind = DeadlineEngine.behindStatus(for: item, pace: pace, today: today)
-                let behindLabel: String?
-                switch behind.state {
-                case .none:
-                    behindLabel = nil
-                case .behind:
-                    behindLabel = "behind"
-                case .willMiss:
-                    behindLabel = "will miss"
-                }
+                let capsuleTitle = deadlineCapsuleTitle(isMissed: isMissed, state: behind.state)
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -348,15 +340,8 @@ struct ItemDetailView: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        if isMissed {
-                            StatusCapsule(title: "missed")
-                        }
-
-                        // A deadline already before today is "missed". The finish is today or later,
-                        // so the engine also says will miss. One capsule is enough; the orange line
-                        // and Push Deadline… stay.
-                        if let behindLabel, !isMissed {
-                            StatusCapsule(title: behindLabel)
+                        if let capsuleTitle {
+                            StatusCapsule(title: capsuleTitle)
                         }
                     }
 
@@ -400,6 +385,24 @@ struct ItemDetailView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    /// One capsule beside the finish date. A deadline already before today is "missed".
+    /// The projected finish is today or later, so the engine also says will miss, and the
+    /// two capsules would say the same thing. Behind and will miss stay for a deadline
+    /// that is still today or later. The orange line and Push Deadline… are separate.
+    private func deadlineCapsuleTitle(isMissed: Bool, state: BehindStatus.State) -> String? {
+        if isMissed {
+            return "missed"
+        }
+        switch state {
+        case .none:
+            return nil
+        case .behind:
+            return "behind"
+        case .willMiss:
+            return "will miss"
         }
     }
 
