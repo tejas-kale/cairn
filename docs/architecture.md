@@ -24,10 +24,10 @@ Reference for implementer and merger subagents working on `/Users/tejaskale/Code
 - All tests must be deterministic and offline (inject protocol seams: `HTTPFetching`, `NotificationCenterClient`, `UbiquityContainerResolving`, `DateProviding`).
 
 ## SwiftPM Package Layout (`Packages/CairnCore/Package.swift`)
-- `// swift-tools-version: 5.9`, `platforms: [.macOS(.v14)]`, **zero external dependencies**.
+- `// swift-tools-version: 5.9`, `platforms: [.macOS(.v14), .iOS(.v17)]`, **zero external dependencies**. The iPhone app target is iOS 26.
 - Targets:
   1. `CairnModel` (pure types & YAML frontmatter/config/queue codecs, zero I/O; `Item`, `Piece`, `CairnConfig`, `FirstRunGuide`, `SiteHost`; tests: `CairnModelTests`)
-  2. `CairnLibrary` (depends on `CairnModel`; `LibraryFolderStore`, `CoordinatedFile`, `ItemFileName`, `ConflictResolver`, `LibraryStore`, `ConfigStore`, `QueueStore`, `ItemDeleter`, `BookmarkStore`, `FolderWatcher`, `DebouncedFolderWatcher` (with `ChangeDebouncer`), `LibraryWatcher`; tests: `CairnLibraryTests`)
+  2. `CairnLibrary` (depends on `CairnModel`; `LibraryFolderStore`, `NowListRow`, `CoordinatedFile`, `ItemFileName`, `ConflictResolver`, `LibraryStore`, `ConfigStore`, `QueueStore`, `ItemDeleter`, `BookmarkStore`, `FolderWatcher`, `DebouncedFolderWatcher` (with `ChangeDebouncer`), `LibraryWatcher`; tests: `CairnLibraryTests`)
   3. `CairnQueue` (depends on `CairnModel`; `QueueEngine`, `DeadlineEngine`; tests: `CairnQueueTests`)
   4. `CairnNotifications` (depends on `CairnModel`, `CairnQueue`; `NotificationCenterClient`, `DeadlineReminderScheduler`; tests: `CairnNotificationsTests`)
   5. `CairnMetadata` (depends on `CairnModel`; `HTTPFetching`, `RateLimiter`, `CoverCache`, `MetadataSource`, `MatchCandidate`, `MetadataSearchCoordinator`, `OpenLibraryClient`, `TMDBClient`, `TMDBRefreshPolicy`, `MusicBrainzClient`, `PodcastClient`, `PodcastFeedParser`, `OpenGraphParser`, `LinkResolver`, `ShareInbox`; tests: `CairnMetadataTests`)

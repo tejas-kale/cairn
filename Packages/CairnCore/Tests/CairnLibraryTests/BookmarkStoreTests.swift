@@ -45,7 +45,11 @@ final class BookmarkStoreTests: XCTestCase {
 
         let resolved = store.resolveClippings()
         XCTAssertTrue(resolved.isCustomBookmark)
+        #if os(macOS)
         XCTAssertTrue(resolved.isSecurityScoped)
+        #else
+        XCTAssertFalse(resolved.isSecurityScoped)
+        #endif
         XCTAssertEqual(resolved.url.resolvingSymlinksInPath().path, customClippings.resolvingSymlinksInPath().path)
 
         store.clearBookmark(for: .clippings)

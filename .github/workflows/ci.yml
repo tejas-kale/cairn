@@ -1,5 +1,8 @@
-# Tests and unsigned builds on every push to main and every pull request (docs-only changes are skipped).
-# CI never signs or publishes: releases go out from the nightly TestFlight workflow or scripts/release.sh. See docs/ci.md.
+# Package tests on macOS (`swift test`) and on an iPhone simulator (`xcodebuild test`),
+# then the existing unsigned Mac app build. Runs on every push to main and every pull request
+# (docs-only changes are skipped).
+# CI never signs, archives, releases, or deploys. Releases go out from the nightly TestFlight
+# workflow or scripts/release.sh. See docs/ci.md.
 name: CI
 
 on:
@@ -21,7 +24,7 @@ jobs:
   apple:
     name: Swift tests and Mac app build
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Toolchain
@@ -29,6 +32,16 @@ jobs:
       - name: swift test
         working-directory: Packages/CairnCore
         run: swift test
+      - name: swift test (iOS Simulator)
+        working-directory: Packages/CairnCore
+        run: |
+          set -euo pipefail
+          xcodebuild -list
+          line=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1)
+          echo "simulator: ${line}"
+          udid=$(printf '%s\n' "$line" | sed -nE 's/.*\(([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\).*/\1/p')
+          test -n "$udid"
+          xcodebuild test -scheme CairnCore-Package -destination "platform=iOS Simulator,id=${udid}"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate the Xcode project

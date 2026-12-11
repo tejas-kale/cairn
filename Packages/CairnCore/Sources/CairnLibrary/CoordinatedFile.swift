@@ -109,10 +109,36 @@ public enum CoordinatedFile {
         var trashedURL: NSURL?
         try coordinate { err in
             NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forDeleting, error: &err) { u in
-                do { try fm.trashItem(at: u, resultingItemURL: &trashedURL) } catch { inner = error }
+                do {
+                    try fm.trashItem(at: u, resultingItemURL: &trashedURL)
+                } catch let error as NSError where volumeHasNoTrash(error) {
+                    do {
+                        trashedURL = try moveAsideWhenVolumeHasNoTrash(u, fileManager: fm) as NSURL
+                    } catch {
+                        inner = error
+                    }
+                } catch {
+                    inner = error
+                }
             }
         }
         if let inner { throw inner }
         return trashedURL as URL?
+    }
+
+    /// `NSFeatureUnsupportedError` (3328) when the volume has no Trash, as on the iOS Simulator.
+    private static func volumeHasNoTrash(_ error: NSError) -> Bool {
+        error.domain == NSCocoaErrorDomain
+            && error.code == 3328
+            && error.localizedDescription.lowercased().contains("trash")
+    }
+
+    /// Keeps the file recoverable for undo when `trashItem` cannot run. The Mac path still uses Trash.
+    private static func moveAsideWhenVolumeHasNoTrash(_ url: URL, fileManager fm: FileManager) throws -> URL {
+        let directory = fm.temporaryDirectory.appendingPathComponent("CairnTrash", isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let destination = directory.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
+        try fm.moveItem(at: url, to: destination)
+        return destination
     }
 }
