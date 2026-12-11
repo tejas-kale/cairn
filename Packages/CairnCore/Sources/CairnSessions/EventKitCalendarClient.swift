@@ -39,7 +39,7 @@ public final class EventKitCalendarClient: CalendarClient, @unchecked Sendable {
             return store.calendars(for: .event).map { calendar in
                 let title: String? = calendar.title
                 let cgColor: CGColor? = calendar.cgColor
-                CalendarRecord(
+                return CalendarRecord(
                     id: calendar.calendarIdentifier,
                     title: title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Calendar",
                     color: CalendarColorReader.color(from: cgColor),

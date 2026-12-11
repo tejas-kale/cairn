@@ -33,42 +33,40 @@ public final class InMemoryCalendarClient: CalendarClient, @unchecked Sendable {
     }
 
     public func authorizationStatus() async -> CalendarAccess {
-        lock.lock()
-        defer { lock.unlock() }
-        return state.access
+        withState { $0.access }
     }
 
     public func requestFullAccess() async throws -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        switch state.access {
-        case .full:
-            return true
-        case .denied:
-            return false
-        case .notDetermined:
-            state.access = .full
-            return true
+        try withState { state in
+            switch state.access {
+            case .full:
+                return true
+            case .denied:
+                return false
+            case .notDetermined:
+                state.access = .full
+                return true
+            }
         }
     }
 
     public func listCalendars() async throws -> [CalendarRecord] {
-        lock.lock()
-        defer { lock.unlock() }
-        try requireFullAccess()
-        return state.calendars
+        try withState { state in
+            guard state.access == .full else { throw CalendarClientError.accessDenied }
+            return state.calendars
+        }
     }
 
     public func listEvents(from start: Date, to end: Date) async throws -> [CalendarEvent] {
-        lock.lock()
-        defer { lock.unlock() }
-        try requireFullAccess()
-        return state.events.values
-            .filter { $0.start < end && $0.end > start }
-            .sorted { lhs, rhs in
-                if lhs.start != rhs.start { return lhs.start < rhs.start }
-                return lhs.id < rhs.id
-            }
+        try withState { state in
+            guard state.access == .full else { throw CalendarClientError.accessDenied }
+            return state.events.values
+                .filter { $0.start < end && $0.end > start }
+                .sorted { lhs, rhs in
+                    if lhs.start != rhs.start { return lhs.start < rhs.start }
+                    return lhs.id < rhs.id
+                }
+        }
     }
 
     public func addEvent(_ draft: CalendarEventDraft) async throws -> CalendarEvent {
@@ -125,8 +123,12 @@ public final class InMemoryCalendarClient: CalendarClient, @unchecked Sendable {
         }
     }
 
-    private func requireFullAccess() throws {
-        guard state.access == .full else { throw CalendarClientError.accessDenied }
+    /// Synchronous so `NSLock` stays out of the async methods. The SDK marks
+    /// `lock()` unavailable from an asynchronous context.
+    private func withState<T>(_ body: (inout State) throws -> T) rethrows -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return try body(&state)
     }
 
     private func removeHandler(_ id: UUID) {
