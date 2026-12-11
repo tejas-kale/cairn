@@ -705,7 +705,7 @@ struct PushedNeeds: Equatable {
 
 /// Push Deadline… (spec-v2 §4): the new date, why, the sessions-needed sentence, and
 /// Cancel, Push Only and Push & Add N. Booked sessions stay where they are.
-private struct PushDeadlinePopover: View {
+struct PushDeadlinePopover: View {
     @Environment(\.dismiss) private var dismiss
 
     let model: AppModel

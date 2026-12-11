@@ -28,6 +28,7 @@ struct CairnApp: App {
                 .frame(minWidth: 760, minHeight: 500)
                 .onAppear {
                     connectBehindAlertActions()
+                    model.updateLoginItem()
                     NotificationDelegate.shared.setOpenItemHandler { itemID in
                         openWindow(id: "main")
                         NSApp.activate(ignoringOtherApps: true)
@@ -84,5 +85,15 @@ struct CairnApp: App {
         Settings {
             SettingsView(model: model)
         }
+
+        MenuBarExtra(isInserted: Binding(
+            get: { model.showTodayInMenuBar },
+            set: { model.showTodayInMenuBar = $0 }
+        )) {
+            TodayPanel(model: model)
+        } label: {
+            TodayMenuBarIcon(needsAttention: model.today.attentionCount > 0)
+        }
+        .menuBarExtraStyle(.window)
     }
 }

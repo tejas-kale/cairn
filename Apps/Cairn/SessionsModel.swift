@@ -223,6 +223,42 @@ final class SessionsModel {
         }
     }
 
+    /// Called after the calendar changes, so the Today view can rebuild.
+    var onCalendarChange: (() -> Void)?
+
+    /// The Today view's snapshot (spec-v2 §5). Without full calendar access it still shows
+    /// progress and behind items, just no sessions. Never prompts for access.
+    func todaySnapshot(items: [Item], pace: PaceSettings, usualTimeFallback fallback: ClockTime, now: Date = Date()) async -> TodaySnapshot {
+        lastFallback = fallback
+        var sessions: [Session] = []
+        var nextFree: [String: Date] = [:]
+        if await client.authorizationStatus() == .full {
+            let planner = makePlanner(now: now)
+            let start = Calendar.current.date(byAdding: .day, value: -SessionPlanner.missedLookbackDays, to: now) ?? now
+            let end = Calendar.current.date(byAdding: .day, value: 60, to: now) ?? now
+            sessions = (try? await planner.allSessions(from: start, to: end)) ?? []
+            for item in items where item.status == .inProgress {
+                for missed in SessionPlanner.missedSessions(sessions, item: item, now: now) {
+                    nextFree[missed.id] = try? await planner.nextFreeEvening(length: missed.length, ignoring: missed.id)
+                }
+            }
+            startObserving()
+        }
+        return TodaySnapshot.build(items: items, sessions: sessions, pace: pace, nextFreeEvenings: nextFree, now: now)
+    }
+
+    /// Moves a session to its next free evening, worked out now.
+    func moveToNextFreeEvening(_ session: Session, usualTimeFallback fallback: ClockTime) async throws {
+        let next = try await nextFreeEvening(lengthMinutes: session.lengthMinutes, usualTimeFallback: fallback, ignoring: session.id)
+        try await moveSession(id: session.id, to: next, lengthMinutes: session.lengthMinutes, usualTimeFallback: fallback)
+    }
+
+    /// Moves a session to tomorrow at the same time.
+    func moveToTomorrow(_ session: Session, usualTimeFallback fallback: ClockTime) async throws {
+        let tomorrow = makePlanner().tomorrowSameTime(as: session.start)
+        try await moveSession(id: session.id, to: tomorrow, lengthMinutes: session.lengthMinutes, usualTimeFallback: fallback)
+    }
+
     /// The sessions `item` needs by `date`, and how many are booked by then (spec-v2 §4).
     func sessionsNeeded(for item: Item, settings: SessionSettings, before date: CalendarDate) async -> SessionsNeeded? {
         guard access == .full else { return nil }
@@ -317,6 +353,7 @@ final class SessionsModel {
         observation = client.observeChanges { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
+                self.onCalendarChange?()
                 if let item = self.trackedItem {
                     await self.reload(item: item, usualTimeFallback: self.lastFallback)
                 } else {

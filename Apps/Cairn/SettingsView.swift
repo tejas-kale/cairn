@@ -35,6 +35,13 @@ struct SettingsView: View {
         )
     }
 
+    private var showTodayBinding: Binding<Bool> {
+        Binding(
+            get: { model.showTodayInMenuBar },
+            set: { model.showTodayInMenuBar = $0 }
+        )
+    }
+
     private var alsoNotifyOnThisMacBinding: Binding<Bool> {
         Binding(
             get: { model.alsoNotifyOnThisMac },
@@ -179,6 +186,8 @@ struct SettingsView: View {
                     .disabled(model.phase == .opening)
 
                 Toggle("Also notify on this Mac", isOn: alsoNotifyOnThisMacBinding)
+
+                Toggle("Open at login and show Today in the menu bar", isOn: showTodayBinding)
 
                 DatePicker(
                     "Reminder time",

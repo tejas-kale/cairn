@@ -88,6 +88,14 @@ extension SessionPlanner {
             .sorted { $0.start < $1.start }
     }
 
+    /// All of Cairn's sessions overlapping the range, on any item, soonest first.
+    public func allSessions(from start: Date, to end: Date) async throws -> [Session] {
+        try await client.listEvents(from: start, to: end)
+            .compactMap { Session(event: $0) }
+            .filter { $0.start < end && $0.end > start }
+            .sorted { $0.start < $1.start }
+    }
+
     /// The item's missed sessions, read from the calendar.
     public func missedSessions(for item: Item) async throws -> [Session] {
         let start = calendar.date(byAdding: .day, value: -Self.missedLookbackDays, to: now) ?? now

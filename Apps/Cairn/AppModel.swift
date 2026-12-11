@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import ServiceManagement
 import UniformTypeIdentifiers
 import CairnModel
 import CairnLibrary
@@ -9,6 +10,7 @@ import CairnNotifications
 import CairnMetadata
 import CairnPieces
 import CairnImport
+import CairnSessions
 
 enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case queue
@@ -112,6 +114,51 @@ final class AppModel {
     /// Device preference key for "Also notify on this Mac" (spec-v2 §8). Off by default: the iPhone sends.
     static let alsoNotifyOnThisMacKey = "alsoNotifyOnThisMac"
 
+    /// Device preference key for "Open at login and show Today in the menu bar" (spec-v2 §8). On by default.
+    static let showTodayInMenuBarKey = "showTodayInMenuBar"
+
+    /// The menu bar Today view (spec-v2 §5), rebuilt when the library or the calendar changes.
+    private(set) var today = TodaySnapshot(nextSession: nil, laterSessions: [], rows: [], startSoon: [])
+    private var todayTask: Task<Void, Never>?
+
+    /// Whether Cairn opens at login and shows Today in the menu bar.
+    var showTodayInMenuBar: Bool {
+        didSet {
+            guard showTodayInMenuBar != oldValue else { return }
+            devicePreferences.set(showTodayInMenuBar, forKey: Self.showTodayInMenuBarKey)
+            updateLoginItem()
+        }
+    }
+
+    /// Registers or removes the login item to match the setting.
+    func updateLoginItem() {
+        let service = SMAppService.mainApp
+        do {
+            if showTodayInMenuBar {
+                if service.status != .enabled { try service.register() }
+            } else if service.status == .enabled {
+                try service.unregister()
+            }
+        } catch {
+            errorMessage = "Could not change Open at login: \(error.localizedDescription)"
+        }
+    }
+
+    /// Rebuilds the Today snapshot from the library and the calendar.
+    func refreshToday() {
+        guard phase != .opening else { return }
+        let items = snapshot.items.map(\.item)
+        let pace = snapshot.config.pace
+        let fallback = sessions.usualTimeFallback(in: snapshot.config)
+        let sessions = sessions
+        todayTask?.cancel()
+        todayTask = Task { @MainActor [weak self] in
+            let built = await sessions.todaySnapshot(items: items, pace: pace, usualTimeFallback: fallback)
+            guard !Task.isCancelled else { return }
+            self?.today = built
+        }
+    }
+
     /// Whether this Mac sends Cairn's notifications as well as the iPhone (spec-v2 §3).
     var alsoNotifyOnThisMac: Bool {
         didSet {
@@ -203,6 +250,7 @@ final class AppModel {
         self.deadlineScheduler = deadlineScheduler
         self.devicePreferences = devicePreferences
         self.alsoNotifyOnThisMac = devicePreferences.bool(forKey: Self.alsoNotifyOnThisMacKey)
+        self.showTodayInMenuBar = devicePreferences.object(forKey: Self.showTodayInMenuBarKey) as? Bool ?? true
 
         let limiter = RateLimiter()
         self.rateLimiter = limiter
@@ -444,6 +492,8 @@ final class AppModel {
                 loadPieceFolders()
                 drainShareInbox()
                 reconcileDeadlineReminders()
+                refreshToday()
+                sessions.onCalendarChange = { [weak self] in self?.refreshToday() }
                 if firstRunGuide == nil, FirstRunGuide.shouldShow(for: snap.config) {
                     firstRunGuide = FirstRunGuide()
                 }
@@ -494,6 +544,7 @@ final class AppModel {
                     self.loadPieceFolders()
                 }
                 self.reconcileDeadlineReminders()
+                self.refreshToday()
                 if triggerTMDBRefresh {
                     await self.refreshStaleTMDBItems()
                 }
