@@ -37,7 +37,7 @@ public final class ChangeDebouncer: @unchecked Sendable {
     }
 }
 
-/// Watches a folder via FSEvents (`FolderWatcher`) and debounces change callbacks.
+/// Watches a folder via `FolderWatcher` and debounces change callbacks.
 public final class DebouncedFolderWatcher: @unchecked Sendable {
     private let debouncer: ChangeDebouncer
     private var folderWatcher: FolderWatcher?

@@ -5,7 +5,7 @@ to TestFlight every night (below). `scripts/release.sh` on the Mac still works f
 
 | When | What |
 |---|---|
-| Push to `main`, every pull request, or by hand (Actions > CI > Run workflow). Changes that only touch `*.md`, `docs/` or `.scratch/` are skipped. | On `xcode-27`: `swift test` in `Packages/CairnCore`, `xcodegen generate`, then an unsigned build (`CODE_SIGNING_ALLOWED=NO`, placeholder `TMDB_API_KEY`) of `Cairn`. |
+| Push to `main`, every pull request, or by hand (Actions > CI > Run workflow). Changes that only touch `*.md`, `docs/` or `.scratch/` are skipped. | On `xcode-27`: `swift test` in `Packages/CairnCore` for macOS and for an iPhone simulator, `xcodegen generate`, then an unsigned build (`CODE_SIGNING_ALLOWED=NO`, placeholder `TMDB_API_KEY`) of the Mac app `Cairn`. CI does not archive or upload. |
 
 ## Nightly TestFlight
 

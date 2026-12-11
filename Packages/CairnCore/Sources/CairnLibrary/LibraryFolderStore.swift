@@ -28,6 +28,12 @@ public enum LibraryFolderState: Equatable {
 /// Seam over `FileManager.url(forUbiquityContainerIdentifier:)`, which blocks and must run off the main thread.
 public protocol UbiquityContainerResolving: Sendable {
     func containerURL() -> URL?
+    /// True when this device is signed into iCloud. A nil container while signed in means the container is still downloading.
+    var isSignedIntoICloud: Bool { get }
+}
+
+extension UbiquityContainerResolving {
+    public var isSignedIntoICloud: Bool { false }
 }
 
 public struct SystemUbiquityContainer: UbiquityContainerResolving {
@@ -37,8 +43,42 @@ public struct SystemUbiquityContainer: UbiquityContainerResolving {
         self.identifier = identifier
     }
 
+    public var isSignedIntoICloud: Bool {
+        FileManager.default.ubiquityIdentityToken != nil
+    }
+
     public func containerURL() -> URL? {
         FileManager.default.url(forUbiquityContainerIdentifier: identifier)
+    }
+}
+
+/// How the iPhone opens the shared library. Unlike `LibraryFolderStore.resolve()`, a signed-in
+/// account whose container is not ready yet stays on `.downloading` instead of a second local library.
+public enum LibraryAvailability: Equatable, Sendable {
+    /// `Documents/` inside iCloud Drive › Cairn.
+    case iCloud(URL)
+    /// iCloud Drive is off. The URL is the local fallback folder.
+    case unavailable(URL)
+    /// Signed into iCloud, but the Cairn container is still downloading.
+    case downloading
+
+    public var libraryURL: URL? {
+        switch self {
+        case .iCloud(let url), .unavailable(let url): url
+        case .downloading: nil
+        }
+    }
+
+    /// The v1 library banner for this state. `device` is the word in the unavailable sentence, such as "iPhone".
+    public func statusBanner(on device: String) -> String? {
+        switch self {
+        case .iCloud:
+            nil
+        case .unavailable:
+            "iCloud Drive is unavailable. Cairn is using a local library folder on this \(device)."
+        case .downloading:
+            "iCloud Drive › Cairn is still downloading."
+        }
     }
 }
 
@@ -105,8 +145,46 @@ public final class LibraryFolderStore: @unchecked Sendable {
         return resolved
     }
 
+    /// Resolves the shared library for the iPhone. A signed-in account with no container yet reports
+    /// `.downloading` and does not create the local fallback, so the phone does not open a different library.
+    public func resolveAvailability() -> LibraryAvailability {
+        if container == nil, let existing = location {
+            return .unavailable(existing.url)
+        }
+        let fm = FileManager.default
+        if let root = container?.containerURL() {
+            let docs = root.appendingPathComponent("Documents", isDirectory: true)
+            do {
+                try fm.createDirectory(at: docs, withIntermediateDirectories: true)
+                remember(.iCloud(docs))
+                return .iCloud(docs)
+            } catch {
+                let local = ensureLocal(fm)
+                remember(.local(local))
+                return .unavailable(local)
+            }
+        }
+        if container?.isSignedIntoICloud == true {
+            return .downloading
+        }
+        let local = ensureLocal(fm)
+        remember(.local(local))
+        return .unavailable(local)
+    }
+
     public var state: LibraryFolderState {
         location.map { .available($0.url) } ?? .resolving
+    }
+
+    private func remember(_ location: LibraryLocation) {
+        lock.lock()
+        resolved = location
+        lock.unlock()
+    }
+
+    private func ensureLocal(_ fm: FileManager) -> URL {
+        try? fm.createDirectory(at: localFallback, withIntermediateDirectories: true)
+        return localFallback
     }
 
     public enum AccessError: Error { case folderNotAvailable }

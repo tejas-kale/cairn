@@ -1,36 +1,8 @@
 import SwiftUI
 import CairnModel
 
-extension AttemptProgress {
-    var displayString: String {
-        switch self {
-        case .page(let page):
-            "Page \(page)"
-        case .percent(let percent):
-            "\(percent.formatted(.number.precision(.fractionLength(0...1))))%"
-        case .minutes(let minutes):
-            "\(minutes) min"
-        case let .seasonEpisode(season, episode):
-            "S\(season) E\(episode)"
-        case .episodes(let episodes):
-            episodes == 1 ? "1 episode" : "\(episodes) episodes"
-        case .lessons(let lessons):
-            lessons == 1 ? "1 lesson" : "\(lessons) lessons"
-        }
-    }
-}
-
 extension AttemptFormat {
     static let standardBookFormats: [AttemptFormat] = [.paper, .ebook, .audiobook]
-
-    var displayName: String {
-        switch rawValue {
-        case "paper": "Paper"
-        case "ebook": "Ebook"
-        case "audiobook": "Audiobook"
-        default: rawValue.capitalized
-        }
-    }
 }
 
 extension FuzzyDate {

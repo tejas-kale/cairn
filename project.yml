@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.tejaskale
   deploymentTarget:
     macOS: "14.0"
+    iOS: "26.0"
   createIntermediateGroups: true
 configFiles:
   Debug: Config/Base.xcconfig
@@ -97,3 +98,38 @@ targets:
         com.apple.security.application-groups:
           - $(TeamIdentifierPrefix)dev.cairn
         com.apple.security.network.client: false
+  CairniPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: Apps/CairniPhone
+        excludes:
+          - Info.plist
+          - CairniPhone.entitlements
+    dependencies:
+      - package: CairnCore
+        product: CairnModel
+      - package: CairnCore
+        product: CairnLibrary
+    settings:
+      base:
+        PRODUCT_NAME: Cairn
+        PRODUCT_BUNDLE_IDENTIFIER: com.tejaskale.cairn
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Apps/CairniPhone/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        ENABLE_HARDENED_RUNTIME: NO
+    entitlements:
+      path: Apps/CairniPhone/CairniPhone.entitlements
+      properties:
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.tejaskale.cairn
+        com.apple.developer.ubiquity-container-identifiers:
+          - iCloud.com.tejaskale.cairn
+        com.apple.developer.icloud-services:
+          - CloudDocuments

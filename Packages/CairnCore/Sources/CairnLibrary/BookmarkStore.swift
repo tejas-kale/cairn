@@ -100,7 +100,7 @@ public final class BookmarkStore: @unchecked Sendable {
 
     public func saveBookmark(for url: URL, key: FolderBookmarkKey) throws {
         let data = try url.bookmarkData(
-            options: .withSecurityScope,
+            options: Self.bookmarkCreationOptions,
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         )
@@ -117,19 +117,19 @@ public final class BookmarkStore: @unchecked Sendable {
             var isStale = false
             if let url = try? URL(
                 resolvingBookmarkData: data,
-                options: [.withSecurityScope, .withoutUI],
+                options: Self.bookmarkResolutionOptions,
                 relativeTo: nil,
                 bookmarkDataIsStale: &isStale
             ) {
                 if isStale,
                    let refreshed = try? url.bookmarkData(
-                       options: .withSecurityScope,
+                       options: Self.bookmarkCreationOptions,
                        includingResourceValuesForKeys: nil,
                        relativeTo: nil
                    ) {
                     defaults.set(refreshed, forKey: key.rawValue)
                 }
-                return ResolvedBookmark(url: url, isCustomBookmark: true, isSecurityScoped: true)
+                return ResolvedBookmark(url: url, isCustomBookmark: true, isSecurityScoped: Self.bookmarksAreSecurityScoped)
             }
         }
 
@@ -154,4 +154,14 @@ public final class BookmarkStore: @unchecked Sendable {
     public func resolveDeepwell() -> ResolvedBookmark? {
         resolve(.deepwell)
     }
+
+#if os(macOS)
+    private static let bookmarkCreationOptions: URL.BookmarkCreationOptions = .withSecurityScope
+    private static let bookmarkResolutionOptions: URL.BookmarkResolutionOptions = [.withSecurityScope, .withoutUI]
+    private static let bookmarksAreSecurityScoped = true
+#else
+    private static let bookmarkCreationOptions: URL.BookmarkCreationOptions = []
+    private static let bookmarkResolutionOptions: URL.BookmarkResolutionOptions = []
+    private static let bookmarksAreSecurityScoped = false
+#endif
 }

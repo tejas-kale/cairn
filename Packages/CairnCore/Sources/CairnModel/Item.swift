@@ -224,6 +224,16 @@ public struct AttemptFormat: RawRepresentable, Hashable, Codable, Sendable {
     public static let paper = AttemptFormat(rawValue: "paper")
     public static let ebook = AttemptFormat(rawValue: "ebook")
     public static let audiobook = AttemptFormat(rawValue: "audiobook")
+
+    /// Name shown in the Now list, such as "Paper" or "Audiobook".
+    public var displayName: String {
+        switch rawValue {
+        case "paper": "Paper"
+        case "ebook": "Ebook"
+        case "audiobook": "Audiobook"
+        default: rawValue.capitalized
+        }
+    }
 }
 
 /// Where an attempt or rating came from (GLOSSARY.md: Origin).
@@ -249,6 +259,24 @@ public enum AttemptProgress: Hashable, Codable, Sendable {
     case seasonEpisode(season: Int, episode: Int)
     case episodes(Int)
     case lessons(Int)
+
+    /// Progress as the Now list shows it, such as "Page 312" or "S2 E4".
+    public var displayString: String {
+        switch self {
+        case .page(let page):
+            "Page \(page)"
+        case .percent(let percent):
+            "\(percent.formatted(.number.precision(.fractionLength(0...1))))%"
+        case .minutes(let minutes):
+            "\(minutes) min"
+        case let .seasonEpisode(season, episode):
+            "S\(season) E\(episode)"
+        case .episodes(let episodes):
+            episodes == 1 ? "1 episode" : "\(episodes) episodes"
+        case .lessons(let lessons):
+            lessons == 1 ? "1 lesson" : "\(lessons) lessons"
+        }
+    }
 }
 
 /// A finished season recorded on a series attempt (spec §3).

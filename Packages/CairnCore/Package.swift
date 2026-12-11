@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "CairnCore",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .library(name: "CairnModel", targets: ["CairnModel"]),
         .library(name: "CairnLibrary", targets: ["CairnLibrary"]),
