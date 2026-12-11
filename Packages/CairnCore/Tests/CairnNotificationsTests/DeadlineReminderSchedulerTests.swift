@@ -85,21 +85,21 @@ final class DeadlineReminderSchedulerTests: XCTestCase {
         XCTAssertEqual(first.identifier, "cairn.deadline.\(bookWithNoteID.uuidString)")
         XCTAssertEqual(first.title, "Time to start")
         XCTAssertEqual(first.body, "Start The Brothers Karamazov today to finish by 15 Feb (book club)")
-        XCTAssertEqual(first.fireDateComponents.year, 2026)
-        XCTAssertEqual(first.fireDateComponents.month, 1)
-        XCTAssertEqual(first.fireDateComponents.day, 15)
-        XCTAssertEqual(first.fireDateComponents.hour, 9)
-        XCTAssertEqual(first.fireDateComponents.minute, 0)
+        XCTAssertEqual(first.fireDateComponents?.year, 2026)
+        XCTAssertEqual(first.fireDateComponents?.month, 1)
+        XCTAssertEqual(first.fireDateComponents?.day, 15)
+        XCTAssertEqual(first.fireDateComponents?.hour, 9)
+        XCTAssertEqual(first.fireDateComponents?.minute, 0)
         XCTAssertEqual(first.userInfo, ["itemID": bookWithNoteID.uuidString])
 
         let second = tryUnwrap(defaultPlanned.first { $0.itemID == filmNoNoteID })
         XCTAssertEqual(second.identifier, "cairn.deadline.\(filmNoNoteID.uuidString)")
         XCTAssertEqual(second.body, "Start Stalker today to finish by 15 Feb")
-        XCTAssertEqual(second.fireDateComponents.year, 2026)
-        XCTAssertEqual(second.fireDateComponents.month, 2)
-        XCTAssertEqual(second.fireDateComponents.day, 11)
-        XCTAssertEqual(second.fireDateComponents.hour, 9)
-        XCTAssertEqual(second.fireDateComponents.minute, 0)
+        XCTAssertEqual(second.fireDateComponents?.year, 2026)
+        XCTAssertEqual(second.fireDateComponents?.month, 2)
+        XCTAssertEqual(second.fireDateComponents?.day, 11)
+        XCTAssertEqual(second.fireDateComponents?.hour, 9)
+        XCTAssertEqual(second.fireDateComponents?.minute, 0)
 
         let customTimePlanned = DeadlineReminderScheduler.plannedNotifications(
             items: [bookWithNote],
@@ -110,8 +110,8 @@ final class DeadlineReminderSchedulerTests: XCTestCase {
             calendar: utcCalendar
         )
         XCTAssertEqual(customTimePlanned.count, 1)
-        XCTAssertEqual(customTimePlanned[0].fireDateComponents.hour, 18)
-        XCTAssertEqual(customTimePlanned[0].fireDateComponents.minute, 30)
+        XCTAssertEqual(customTimePlanned[0].fireDateComponents?.hour, 18)
+        XCTAssertEqual(customTimePlanned[0].fireDateComponents?.minute, 30)
 
         let disabledPlanned = DeadlineReminderScheduler.plannedNotifications(
             items: [bookWithNote, filmNoNote],
@@ -249,8 +249,8 @@ final class DeadlineReminderSchedulerTests: XCTestCase {
         )
         XCTAssertEqual(invalidTimePlanned.map(\.itemID), [queuedFutureID])
         let first = try XCTUnwrap(invalidTimePlanned.first)
-        XCTAssertEqual(first.fireDateComponents.hour, 9)
-        XCTAssertEqual(first.fireDateComponents.minute, 0)
+        XCTAssertEqual(first.fireDateComponents?.hour, 9)
+        XCTAssertEqual(first.fireDateComponents?.minute, 0)
     }
 
     // MARK: - Slice 3: NotificationCenterClient seam and reconcile
@@ -291,9 +291,9 @@ final class DeadlineReminderSchedulerTests: XCTestCase {
             "cairn.deadline.\(bookID.uuidString)",
         ])
         let added1 = client.addedNotification(for: "cairn.deadline.\(bookID.uuidString)")
-        XCTAssertEqual(added1?.fireDateComponents.month, 2)
-        XCTAssertEqual(added1?.fireDateComponents.day, 25)
-        XCTAssertEqual(added1?.fireDateComponents.hour, 9)
+        XCTAssertEqual(added1?.fireDateComponents?.month, 2)
+        XCTAssertEqual(added1?.fireDateComponents?.day, 25)
+        XCTAssertEqual(added1?.fireDateComponents?.hour, 9)
         XCTAssertEqual(added1?.body, "Start Dune today to finish by 20 Mar (sci-fi club)")
 
         // 2. Reschedule when deadline, pace, and reminder time change.
@@ -308,10 +308,10 @@ final class DeadlineReminderSchedulerTests: XCTestCase {
         )
 
         let added2 = client.addedNotification(for: "cairn.deadline.\(bookID.uuidString)")
-        XCTAssertEqual(added2?.fireDateComponents.month, 3)
-        XCTAssertEqual(added2?.fireDateComponents.day, 12)
-        XCTAssertEqual(added2?.fireDateComponents.hour, 18)
-        XCTAssertEqual(added2?.fireDateComponents.minute, 15)
+        XCTAssertEqual(added2?.fireDateComponents?.month, 3)
+        XCTAssertEqual(added2?.fireDateComponents?.day, 12)
+        XCTAssertEqual(added2?.fireDateComponents?.hour, 18)
+        XCTAssertEqual(added2?.fireDateComponents?.minute, 15)
         XCTAssertEqual(added2?.body, "Start Dune today to finish by 25 Mar (moved)")
 
         // 3. Clearing deadline cancels cairn.deadline.* without touching unrelated IDs or requesting auth.
@@ -395,11 +395,11 @@ final class DeadlineReminderSchedulerTests: XCTestCase {
     func testExtractsItemIDFromUserInfoAndFormatsTime() {
         let id = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!
         XCTAssertEqual(
-            ScheduledDeadlineNotification.itemID(fromUserInfo: ["itemID": id.uuidString]),
+            ScheduledNotification.itemID(fromUserInfo: ["itemID": id.uuidString]),
             id
         )
-        XCTAssertNil(ScheduledDeadlineNotification.itemID(fromUserInfo: ["itemID": "not-a-uuid"]))
-        XCTAssertNil(ScheduledDeadlineNotification.itemID(fromUserInfo: [:]))
+        XCTAssertNil(ScheduledNotification.itemID(fromUserInfo: ["itemID": "not-a-uuid"]))
+        XCTAssertNil(ScheduledNotification.itemID(fromUserInfo: [:]))
 
         XCTAssertEqual(DeadlineReminderScheduler.formatTime(hour: 9, minute: 5), "09:05")
         XCTAssertEqual(DeadlineReminderScheduler.formatTime(hour: 25, minute: -3), "09:00")
@@ -448,7 +448,7 @@ private final class MockNotificationCenterClient: NotificationCenterClient, @unc
     private let authorizationGranted: Bool
     private var pendingIDs: [String]
     private(set) var requestAuthorizationCount = 0
-    private(set) var addedByIdentifier: [String: ScheduledDeadlineNotification] = [:]
+    private(set) var addedByIdentifier: [String: ScheduledNotification] = [:]
 
     init(authorizationGranted: Bool = true, initialPendingIdentifiers: [String] = []) {
         self.authorizationGranted = authorizationGranted
@@ -473,7 +473,7 @@ private final class MockNotificationCenterClient: NotificationCenterClient, @unc
         return addedByIdentifier.count
     }
 
-    func addedNotification(for identifier: String) -> ScheduledDeadlineNotification? {
+    func addedNotification(for identifier: String) -> ScheduledNotification? {
         lock.lock()
         defer { lock.unlock() }
         return addedByIdentifier[identifier]
@@ -492,7 +492,7 @@ private final class MockNotificationCenterClient: NotificationCenterClient, @unc
         return pendingIDs
     }
 
-    func add(_ request: ScheduledDeadlineNotification) async throws {
+    func add(_ request: ScheduledNotification) async throws {
         lock.lock()
         defer { lock.unlock() }
         pendingIDs.removeAll { $0 == request.identifier }
@@ -568,7 +568,7 @@ private final class GatedNotificationCenterClient: NotificationCenterClient, @un
         }
     }
 
-    func add(_ request: ScheduledDeadlineNotification) async throws {
+    func add(_ request: ScheduledNotification) async throws {
         lock.withLock {
             pendingIDs.removeAll { $0 == request.identifier }
             pendingIDs.append(request.identifier)

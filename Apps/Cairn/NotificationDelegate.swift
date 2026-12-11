@@ -47,7 +47,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let itemID = ScheduledDeadlineNotification.itemID(
+        let itemID = ScheduledNotification.itemID(
             fromUserInfo: response.notification.request.content.userInfo
         )
         Task { @MainActor in

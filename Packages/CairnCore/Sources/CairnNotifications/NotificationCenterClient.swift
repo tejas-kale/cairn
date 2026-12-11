@@ -2,10 +2,11 @@ import Foundation
 import UserNotifications
 
 /// Protocol seam over Mac user notifications so `DeadlineReminderScheduler` stays testable offline.
+/// Deadline reminders and behind alerts both go through it, each in its own identifier namespace.
 public protocol NotificationCenterClient: Sendable {
     func requestAuthorization() async throws -> Bool
     func pendingNotificationIdentifiers() async -> [String]
-    func add(_ request: ScheduledDeadlineNotification) async throws
+    func add(_ request: ScheduledNotification) async throws
     func removePending(identifiers: [String])
 }
 
@@ -35,17 +36,20 @@ public final class UserNotificationCenterClient: NotificationCenterClient, @unch
         await center.pendingNotificationRequests().map(\.identifier)
     }
 
-    public func add(_ request: ScheduledDeadlineNotification) async throws {
+    public func add(_ request: ScheduledNotification) async throws {
         let content = UNMutableNotificationContent()
         content.title = request.title
         content.body = request.body
         content.sound = .default
         content.userInfo = request.userInfo
+        if let category = request.categoryIdentifier {
+            content.categoryIdentifier = category
+        }
 
-        let trigger = UNCalendarNotificationTrigger(
-            dateMatching: request.fireDateComponents,
-            repeats: false
-        )
+        // No fire date delivers straight away.
+        let trigger = request.fireDateComponents.map {
+            UNCalendarNotificationTrigger(dateMatching: $0, repeats: false)
+        }
 
         let unRequest = UNNotificationRequest(
             identifier: request.identifier,

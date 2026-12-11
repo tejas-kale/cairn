@@ -27,9 +27,9 @@ public actor DeadlineReminderScheduler {
         settings: DeadlineReminderSettings = .default,
         today: CalendarDate? = nil,
         now: Date = Date()
-    ) async throws -> [ScheduledDeadlineNotification] {
+    ) async throws -> [ScheduledNotification] {
         let previous = lastReconcile
-        let work = Task { () async throws -> [ScheduledDeadlineNotification] in
+        let work = Task { () async throws -> [ScheduledNotification] in
             await previous?.value
             return try await self.performReconcile(
                 items: items,
@@ -49,7 +49,7 @@ public actor DeadlineReminderScheduler {
         settings: DeadlineReminderSettings,
         today: CalendarDate?,
         now: Date
-    ) async throws -> [ScheduledDeadlineNotification] {
+    ) async throws -> [ScheduledNotification] {
         let planned = Self.plannedNotifications(
             items: items,
             pace: pace,
@@ -61,7 +61,7 @@ public actor DeadlineReminderScheduler {
 
         let pendingIDs = await client.pendingNotificationIdentifiers()
         let staleDeadlineIDs = pendingIDs.filter {
-            $0.hasPrefix(ScheduledDeadlineNotification.identifierPrefix)
+            $0.hasPrefix(ScheduledNotification.deadlineIdentifierPrefix)
         }
 
         if planned.isEmpty {
@@ -93,13 +93,13 @@ public actor DeadlineReminderScheduler {
         today: CalendarDate? = nil,
         now: Date = Date(),
         calendar: Calendar = .current
-    ) -> [ScheduledDeadlineNotification] {
+    ) -> [ScheduledNotification] {
         guard settings.enabled else { return [] }
 
         let effectiveToday = today ?? CalendarDate(date: now, calendar: calendar)
         let (hour, minute) = parseTime(settings.time)
 
-        let candidates: [(startBy: CalendarDate, notification: ScheduledDeadlineNotification)] = items.compactMap { item in
+        let candidates: [(startBy: CalendarDate, notification: ScheduledNotification)] = items.compactMap { item in
             guard item.status == .queued,
                   let deadline = item.deadline,
                   let startBy = DeadlineEngine.startByDate(for: item, pace: pace, calendar: calendar),
@@ -119,7 +119,7 @@ public actor DeadlineReminderScheduler {
                 return nil
             }
 
-            let notification = ScheduledDeadlineNotification(
+            let notification = ScheduledNotification.deadlineReminder(
                 itemID: item.id,
                 body: bodyText(for: item, deadline: deadline),
                 fireDateComponents: components
