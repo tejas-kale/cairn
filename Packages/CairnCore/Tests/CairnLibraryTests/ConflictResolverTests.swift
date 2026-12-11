@@ -143,7 +143,7 @@ final class ConflictResolverTests: XCTestCase {
                 length: ItemLength(value: 796, unit: .pages),
                 added: CalendarDate(year: 2026, month: 11, day: 1),
                 rating: rating,
-                attempts: [Attempt(start: .day(year: 2026, month: 11, day: 20), progress: .page(page))]
+                attempts: [Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 20)), progress: .page(page))]
             )))
         }
 

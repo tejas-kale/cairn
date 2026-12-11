@@ -62,13 +62,13 @@ final class LookbackFilterTests: XCTestCase {
             type: .book,
             title: "Dune",
             creator: "Frank Herbert",
-            attempts: [Attempt(end: .day(year: 2026, month: 11, day: 10), outcome: .finished)]
+            attempts: [Attempt(end: .day(CalendarDate(year: 2026, month: 11, day: 10)), outcome: .finished)]
         )
         let arrival = Item(
             type: .film,
             title: "Arrival",
             creator: "Denis Villeneuve",
-            attempts: [Attempt(end: .day(year: 2026, month: 11, day: 10), outcome: .finished)]
+            attempts: [Attempt(end: .day(CalendarDate(year: 2026, month: 11, day: 10)), outcome: .finished)]
         )
         let undatedBook = Item(
             type: .book,
@@ -169,7 +169,7 @@ final class LookbackFilterTests: XCTestCase {
             type: .book,
             title: "Piranesi",
             creator: "Susanna Clarke",
-            attempts: [Attempt(end: .day(year: 2024, month: 5, day: 12), outcome: .finished)]
+            attempts: [Attempt(end: .day(CalendarDate(year: 2024, month: 5, day: 12)), outcome: .finished)]
         )
         let undatedBook = Item(
             type: .book,
@@ -230,7 +230,7 @@ final class LookbackFilterTests: XCTestCase {
             type: .film,
             title: "Sans Creator",
             creator: nil,
-            attempts: [Attempt(end: .day(year: 2026, month: 6, day: 1), outcome: .finished)]
+            attempts: [Attempt(end: .day(CalendarDate(year: 2026, month: 6, day: 1)), outcome: .finished)]
         )
         let noLinkPiece = Piece(
             id: "nolink",

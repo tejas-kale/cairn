@@ -10,7 +10,7 @@ final class LookbackRatingFilterTests: XCTestCase {
             type: type,
             title: title,
             rating: rating,
-            attempts: [Attempt(end: .day(year: 2026, month: 11, day: 10), outcome: .finished)]
+            attempts: [Attempt(end: .day(CalendarDate(year: 2026, month: 11, day: 10)), outcome: .finished)]
         )
     }
 

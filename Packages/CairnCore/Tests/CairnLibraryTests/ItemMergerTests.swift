@@ -16,7 +16,7 @@ final class ItemMergerTests: XCTestCase {
             creator: "George Eliot",
             length: ItemLength(value: 796, unit: .pages),
             added: CalendarDate(year: 2026, month: 11, day: 1),
-            attempts: [Attempt(start: .day(year: 2026, month: 11, day: 20), progress: .page(page))]
+            attempts: [Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 20)), progress: .page(page))]
         )
         configure(&item)
         return ItemDocument(item: item, body: "")
@@ -50,7 +50,7 @@ final class ItemMergerTests: XCTestCase {
     }
 
     func testFinishingOnOneDeviceAndLoggingOnTheOtherKeepsBoth() {
-        let finishedOn = FuzzyDate.day(year: 2026, month: 11, day: 24)
+        let finishedOn = FuzzyDate.day(CalendarDate(year: 2026, month: 11, day: 24))
         let mac = ItemVersion(document: book(page: 700) { item in
             try? item.finish(on: finishedOn)
         }, modificationDate: earlier)
@@ -99,5 +99,19 @@ final class ItemMergerTests: XCTestCase {
         XCTAssertEqual(merged.item.deadline, Deadline(date: CalendarDate(year: 2026, month: 12, day: 30)))
         XCTAssertEqual(merged.item.status, .inProgress, "the newest version had resumed or never paused")
         XCTAssertEqual(merged.body, "Notes from the train.")
+    }
+
+    func testTheLatestProgressLogTimeIsKeptSoABehindAlertResetHoldsOnBothDevices() {
+        let mac = ItemVersion(document: book(page: 340) { item in
+            item.attempts[0].progressLogged = self.earlier
+        }, modificationDate: earlier)
+        let phone = ItemVersion(document: book(page: 312) { item in
+            item.attempts[0].progressLogged = self.later
+        }, modificationDate: later)
+
+        let merged = ItemMerger.merge([mac, phone]).item
+
+        XCTAssertEqual(merged.openAttempt?.progress, .page(340))
+        XCTAssertEqual(merged.lastProgressLogged, later)
     }
 }

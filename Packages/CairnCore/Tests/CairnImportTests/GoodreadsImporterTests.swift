@@ -97,7 +97,7 @@ final class GoodreadsImporterTests: XCTestCase {
         XCTAssertEqual(item.attempts[1], Attempt(start: .unknown, end: .unknown, outcome: .finished, format: .paper, origin: .goodreads))
         XCTAssertEqual(item.attempts[2], Attempt(
             start: .unknown,
-            end: .day(year: 2024, month: 5, day: 12),
+            end: .day(CalendarDate(year: 2024, month: 5, day: 12)),
             outcome: .finished,
             format: .paper,
             origin: .goodreads
@@ -243,7 +243,7 @@ final class GoodreadsImporterTests: XCTestCase {
         let snapshot = try library.loadAll()
         let finished = try XCTUnwrap(snapshot.items.first { $0.item.ids["goodreads"] == "40" }?.item)
         XCTAssertEqual(finished.status, .done)
-        XCTAssertEqual(finished.attempts.map(\.end), [.unknown, .day(year: 2024, month: 3, day: 2)])
+        XCTAssertEqual(finished.attempts.map(\.end), [.unknown, .day(CalendarDate(year: 2024, month: 3, day: 2))])
         XCTAssertEqual(finished.rating, Rating(value: 4, scale: 5, origin: .goodreads))
         XCTAssertTrue(finished.tags.isEmpty)
 
@@ -444,7 +444,7 @@ final class GoodreadsImporterTests: XCTestCase {
         XCTAssertEqual(duneFinal.item.rating, Rating(value: 3, scale: 5, origin: .cairn))
         XCTAssertEqual(duneFinal.document.body, "Owner edited notes!\n")
         XCTAssertEqual(duneFinal.item.attempts.count, 2)
-        XCTAssertEqual(duneFinal.item.attempts[1].end, .day(year: 2026, month: 10, day: 1))
+        XCTAssertEqual(duneFinal.item.attempts[1].end, .day(CalendarDate(year: 2026, month: 10, day: 1)))
 
         let piranesiFinal = try XCTUnwrap(snap3.items.first { $0.item.ids["goodreads"] == "700" }?.item)
         XCTAssertTrue(piranesiFinal.queued)
@@ -455,7 +455,7 @@ final class GoodreadsImporterTests: XCTestCase {
         let solarisFinal = try XCTUnwrap(snap3.items.first { $0.item.ids["goodreads"] == "701" }?.item)
         XCTAssertEqual(solarisFinal.attempts.count, 2)
         XCTAssertEqual(solarisFinal.attempts[0].outcome, .finished)
-        XCTAssertEqual(solarisFinal.attempts[0].end, .day(year: 2026, month: 11, day: 1))
+        XCTAssertEqual(solarisFinal.attempts[0].end, .day(CalendarDate(year: 2026, month: 11, day: 1)))
         XCTAssertNil(solarisFinal.attempts[1].outcome)
         XCTAssertEqual(solarisFinal.status, .inProgress)
         XCTAssertEqual(solarisFinal.rating, Rating(value: 5, scale: 5, origin: .goodreads))

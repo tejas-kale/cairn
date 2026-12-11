@@ -69,6 +69,8 @@ public enum ItemMerger {
         }
         merged.format = newer.format ?? older.format
         merged.progress = furthest(newer.progress, older.progress)
+        // The latest log on either device, so a behind alert reset on one device holds on the other.
+        merged.progressLogged = [newer.progressLogged, older.progressLogged].compactMap { $0 }.max()
         let seasons = Set(newer.seasons.map(\.season))
         merged.seasons = (newer.seasons + older.seasons.filter { !seasons.contains($0.season) })
             .sorted { $0.season < $1.season }

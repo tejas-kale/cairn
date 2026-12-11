@@ -7,7 +7,7 @@ final class ProgressPositionTests: XCTestCase {
             type: type,
             title: "Example",
             length: length,
-            attempts: [Attempt(start: .day(year: 2026, month: 11, day: 20), progress: progress)]
+            attempts: [Attempt(start: .day(CalendarDate(year: 2026, month: 11, day: 20)), progress: progress)]
         )
     }
 

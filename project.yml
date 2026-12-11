@@ -114,6 +114,8 @@ targets:
         product: CairnModel
       - package: CairnCore
         product: CairnLibrary
+      - package: CairnCore
+        product: CairnQueue
     settings:
       base:
         PRODUCT_NAME: Cairn
