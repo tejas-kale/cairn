@@ -114,27 +114,45 @@ final class AppModel {
     /// Device preference key for "Also notify on this Mac" (spec-v2 §8). Off by default: the iPhone sends.
     static let alsoNotifyOnThisMacKey = "alsoNotifyOnThisMac"
 
-    /// Device preference key for "Open at login and show Today in the menu bar" (spec-v2 §8). On by default.
+    /// Device preference key for "Show Today in the menu bar" (spec-v2 §8). On by default.
+    /// Before the Settings redesign this key also meant "Open at login".
     static let showTodayInMenuBarKey = "showTodayInMenuBar"
+
+    /// Device preference key for "Open at login" (spec-v2 §8).
+    static let openAtLoginKey = "openAtLogin"
 
     /// The menu bar Today view (spec-v2 §5), rebuilt when the library or the calendar changes.
     private(set) var today = TodaySnapshot.empty
     private var todayTask: Task<Void, Never>?
 
-    /// Whether Cairn opens at login and shows Today in the menu bar.
+    /// Whether Cairn shows Today in the menu bar.
     var showTodayInMenuBar: Bool {
         didSet {
             guard showTodayInMenuBar != oldValue else { return }
             devicePreferences.set(showTodayInMenuBar, forKey: Self.showTodayInMenuBarKey)
+        }
+    }
+
+    /// Whether Cairn opens at login.
+    var openAtLogin: Bool {
+        didSet {
+            guard openAtLogin != oldValue else { return }
+            devicePreferences.set(openAtLogin, forKey: Self.openAtLoginKey)
             updateLoginItem()
         }
+    }
+
+    /// The stored Open at login setting. An owner who set the old combined switch keeps that choice.
+    static func storedOpenAtLogin(in preferences: UserDefaults) -> Bool {
+        if let value = preferences.object(forKey: openAtLoginKey) as? Bool { return value }
+        return preferences.object(forKey: showTodayInMenuBarKey) as? Bool ?? true
     }
 
     /// Registers or removes the login item to match the setting.
     func updateLoginItem() {
         let service = SMAppService.mainApp
         do {
-            if showTodayInMenuBar {
+            if openAtLogin {
                 if service.status != .enabled { try service.register() }
             } else if service.status == .enabled {
                 try service.unregister()
@@ -251,6 +269,7 @@ final class AppModel {
         self.devicePreferences = devicePreferences
         self.alsoNotifyOnThisMac = devicePreferences.bool(forKey: Self.alsoNotifyOnThisMacKey)
         self.showTodayInMenuBar = devicePreferences.object(forKey: Self.showTodayInMenuBarKey) as? Bool ?? true
+        self.openAtLogin = Self.storedOpenAtLogin(in: devicePreferences)
 
         let limiter = RateLimiter()
         self.rateLimiter = limiter

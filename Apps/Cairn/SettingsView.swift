@@ -1,79 +1,97 @@
-import AppKit
 import SwiftUI
-import CairnLibrary
 import CairnModel
-import CairnImport
 import CairnNotifications
 import CairnSessions
 
+/// The Settings window: five toolbar tabs, each a grouped form sized to its own content.
 struct SettingsView: View {
     let model: AppModel
 
-    private var pace: PaceSettings {
-        model.snapshot.config.pace
+    var body: some View {
+        TabView {
+            GeneralSettingsTab(model: model)
+                .tabItem { Label("General", systemImage: "gearshape") }
+            NotificationsSettingsTab(model: model)
+                .tabItem { Label("Notifications", systemImage: "bell") }
+            SessionsSettingsTab(model: model)
+                .tabItem { Label("Sessions", systemImage: "calendar") }
+            SourcesSettingsTab(model: model)
+                .tabItem { Label("Sources", systemImage: "folder") }
+            ImportSettingsTab(model: model)
+                .tabItem { Label("Import", systemImage: "square.and.arrow.down") }
+        }
+        .task {
+            await model.sessions.prepare(usualTimeFallback: model.sessions.usualTimeFallback(in: model.snapshot.config))
+        }
     }
+}
 
-    private var deadlineReminders: DeadlineReminderSettings {
-        model.snapshot.config.deadlineReminders
+/// Lays out one Settings tab: a grouped form at the window's width and its own content's height.
+struct SettingsTabForm<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Form {
+            content
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .frame(width: 500)
+        .fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    private var deadlineRemindersEnabledBinding: Binding<Bool> {
-        Binding(
-            get: { deadlineReminders.enabled },
-            set: { newValue in
-                var updated = deadlineReminders
-                updated.enabled = newValue
-                model.updateDeadlineReminders(updated)
+/// A number field with its label on the left and its unit after the field. No stepper.
+struct SettingsNumberRow: View {
+    let label: String
+    var unit: String?
+    let value: Binding<Int>
+    var isDisabled = false
+
+    var body: some View {
+        LabeledContent(label) {
+            HStack(spacing: 6) {
+                TextField(label, value: value, format: .number)
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 56)
+                    .disabled(isDisabled)
+                if let unit {
+                    Text(unit)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 92, alignment: .leading)
+                }
             }
-        )
+        }
     }
+}
 
-    private var behindAlertsBinding: Binding<Bool> {
-        Binding(
-            get: { model.snapshot.config.behindAlerts },
-            set: { model.updateBehindAlerts($0) }
-        )
+/// A row label with a one-line caption under it.
+struct SettingsRowLabel: View {
+    let title: String
+    let caption: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
+}
 
-    private var showTodayBinding: Binding<Bool> {
-        Binding(
-            get: { model.showTodayInMenuBar },
-            set: { model.showTodayInMenuBar = $0 }
-        )
-    }
+// MARK: - General
 
-    private var alsoNotifyOnThisMacBinding: Binding<Bool> {
-        Binding(
-            get: { model.alsoNotifyOnThisMac },
-            set: { model.alsoNotifyOnThisMac = $0 }
-        )
-    }
+private struct GeneralSettingsTab: View {
+    let model: AppModel
 
-    private var deadlineReminderTimeBinding: Binding<Date> {
-        Binding(
-            get: {
-                let (hour, minute) = DeadlineReminderScheduler.parseTime(deadlineReminders.time)
-                return Calendar.current.date(
-                    from: DateComponents(year: 2000, month: 1, day: 1, hour: hour, minute: minute)
-                ) ?? Date()
-            },
-            set: { newDate in
-                let components = Calendar.current.dateComponents([.hour, .minute], from: newDate)
-                let formatted = DeadlineReminderScheduler.formatTime(
-                    hour: components.hour ?? 9,
-                    minute: components.minute ?? 0
-                )
-                var updated = deadlineReminders
-                updated.time = formatted
-                model.updateDeadlineReminders(updated)
-            }
-        )
-    }
+    private var pace: PaceSettings { model.snapshot.config.pace }
+    private var isOpening: Bool { model.phase == .opening }
 
-    private func paceBinding(
-        _ keyPath: WritableKeyPath<PaceSettings, Int>,
-        range: ClosedRange<Int>
-    ) -> Binding<Int> {
+    private func paceBinding(_ keyPath: WritableKeyPath<PaceSettings, Int>, range: ClosedRange<Int>) -> Binding<Int> {
         Binding(
             get: { pace[keyPath: keyPath] },
             set: { newValue in
@@ -84,54 +102,168 @@ struct SettingsView: View {
         )
     }
 
-    @State private var videoSitesText: String = ""
-    @State private var episodeSitesText: String = ""
-    @State private var deepwellOnlySitesText: String = ""
-    @State private var isSiteListsDirty = false
+    var body: some View {
+        SettingsTabForm {
+            Section {
+                SettingsNumberRow(
+                    label: "Pages",
+                    unit: "per day",
+                    value: paceBinding(\.pagesPerDay, range: 1...1000),
+                    isDisabled: isOpening
+                )
+                SettingsNumberRow(
+                    label: "Episodes",
+                    unit: "per day",
+                    value: paceBinding(\.episodesPerDay, range: 1...50),
+                    isDisabled: isOpening
+                )
+                SettingsNumberRow(
+                    label: "Lessons",
+                    unit: "every 2 days",
+                    value: paceBinding(\.lessonsPerTwoDays, range: 1...50),
+                    isDisabled: isOpening
+                )
+                HStack {
+                    Spacer()
+                    Button("Reset to Defaults") {
+                        model.updatePace(.default)
+                    }
+                    .disabled(isOpening || pace == .default)
+                }
+            } header: {
+                Text("Pace")
+            } footer: {
+                Text("Cairn uses these to work out start-by dates from each item's length. Films and albums always count as 1 day.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
-    private var parsedSiteLists: SiteLists {
-        SiteLists(
-            video: Self.parseHosts(videoSitesText),
-            episode: Self.parseHosts(episodeSitesText),
-            deepwellOnly: Self.parseHosts(deepwellOnlySitesText)
+            Section("Menu Bar") {
+                Toggle("Show Today in the menu bar", isOn: Binding(
+                    get: { model.showTodayInMenuBar },
+                    set: { model.showTodayInMenuBar = $0 }
+                ))
+                .toggleStyle(.switch)
+
+                Toggle("Open at login", isOn: Binding(
+                    get: { model.openAtLogin },
+                    set: { model.openAtLogin = $0 }
+                ))
+                .toggleStyle(.switch)
+            }
+        }
+    }
+}
+
+// MARK: - Notifications
+
+private struct NotificationsSettingsTab: View {
+    let model: AppModel
+
+    private var reminders: DeadlineReminderSettings { model.snapshot.config.deadlineReminders }
+    private var isOpening: Bool { model.phase == .opening }
+
+    private var remindersEnabled: Binding<Bool> {
+        Binding(
+            get: { reminders.enabled },
+            set: { newValue in
+                var updated = reminders
+                updated.enabled = newValue
+                model.updateDeadlineReminders(updated)
+            }
         )
     }
 
-    private var sessions: SessionsModel { model.sessions }
-
-    private var sessionFallback: ClockTime {
-        sessions.usualTimeFallback(in: model.snapshot.config)
+    private var behindAlerts: Binding<Bool> {
+        Binding(
+            get: { model.snapshot.config.behindAlerts },
+            set: { model.updateBehindAlerts($0) }
+        )
     }
 
-    private var displayedUsualTime: UsualTime {
-        if sessions.usualTime.isLearned {
-            return sessions.usualTime
+    private var reminderTime: Binding<Date> {
+        Binding(
+            get: {
+                let (hour, minute) = DeadlineReminderScheduler.parseTime(reminders.time)
+                return Calendar.current.date(
+                    from: DateComponents(year: 2000, month: 1, day: 1, hour: hour, minute: minute)
+                ) ?? Date()
+            },
+            set: { newDate in
+                let components = Calendar.current.dateComponents([.hour, .minute], from: newDate)
+                var updated = reminders
+                updated.time = DeadlineReminderScheduler.formatTime(
+                    hour: components.hour ?? 9,
+                    minute: components.minute ?? 0
+                )
+                model.updateDeadlineReminders(updated)
+            }
+        )
+    }
+
+    var body: some View {
+        SettingsTabForm {
+            Section("Alerts") {
+                Toggle(isOn: remindersEnabled) {
+                    SettingsRowLabel(
+                        title: "Deadline reminders",
+                        caption: "One notification on each queued item's start-by date"
+                    )
+                }
+                .toggleStyle(.switch)
+                .disabled(isOpening)
+
+                Toggle(isOn: behindAlerts) {
+                    SettingsRowLabel(
+                        title: "Behind alerts",
+                        caption: "When a deadline item eats into its slack, and again if it would miss"
+                    )
+                }
+                .toggleStyle(.switch)
+                .disabled(isOpening)
+
+                DatePicker("Time", selection: reminderTime, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.field)
+                    .disabled(isOpening || (!reminders.enabled && !model.snapshot.config.behindAlerts))
+            }
+
+            Section {
+                Toggle("Also notify on this Mac", isOn: Binding(
+                    get: { model.alsoNotifyOnThisMac },
+                    set: { model.alsoNotifyOnThisMac = $0 }
+                ))
+                .toggleStyle(.switch)
+            } header: {
+                Text("This Mac")
+            } footer: {
+                Text("Your iPhone sends Cairn's notifications. Turn this on to get them on this Mac as well.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
-        return UsualTime(time: sessionFallback, isLearned: false)
     }
+}
+
+// MARK: - Sessions
+
+private struct SessionsSettingsTab: View {
+    let model: AppModel
+
+    private var sessions: SessionsModel { model.sessions }
+    private var isOpening: Bool { model.phase == .opening }
+    private var fallback: ClockTime { sessions.usualTimeFallback(in: model.snapshot.config) }
 
     private var usualTimeLabel: String {
-        if displayedUsualTime.isLearned {
-            return "\(displayedUsualTime.time.display), learned from your sessions"
+        if sessions.usualTime.isLearned {
+            return "\(sessions.usualTime.time.display), learned from your sessions"
         }
-        return displayedUsualTime.time.display
-    }
-
-    private var sessionLengthOptions: [Int] {
-        SessionSettings.lengthOptions(including: model.snapshot.config.sessions.defaultLengthMinutes)
+        return fallback.display
     }
 
     private var lengthSelection: Binding<Int> {
         Binding(
             get: { model.snapshot.config.sessions.defaultLengthMinutes },
             set: { model.updateSessionLength(minutes: $0) }
-        )
-    }
-
-    private func amountBinding(_ keyPath: WritableKeyPath<SessionSettings, Int>) -> Binding<Int> {
-        Binding(
-            get: { model.snapshot.config.sessions[keyPath: keyPath] },
-            set: { model.updateAmountPerSession(keyPath, to: $0) }
         )
     }
 
@@ -142,254 +274,101 @@ struct SettingsView: View {
         )
     }
 
+    private func amountBinding(_ keyPath: WritableKeyPath<SessionSettings, Int>, range: ClosedRange<Int>) -> Binding<Int> {
+        Binding(
+            get: { model.snapshot.config.sessions[keyPath: keyPath] },
+            set: { model.updateAmountPerSession(keyPath, to: min(max(range.lowerBound, $0), range.upperBound)) }
+        )
+    }
+
     var body: some View {
-        Form {
+        SettingsTabForm {
             Section {
-                paceRow(
-                    "Pages per day",
-                    range: 1...1000,
-                    value: paceBinding(\.pagesPerDay, range: 1...1000)
-                )
-                paceRow(
-                    "Episodes per day",
-                    range: 1...50,
-                    value: paceBinding(\.episodesPerDay, range: 1...50)
-                )
-                paceRow(
-                    "Lessons every 2 days",
-                    range: 1...50,
-                    value: paceBinding(\.lessonsPerTwoDays, range: 1...50)
-                )
-
-                if pace != .default {
-                    HStack {
-                        Spacer()
-                        Button("Reset to Defaults") {
-                            model.updatePace(.default)
-                        }
-                        .disabled(model.phase == .opening)
-                    }
-                }
-            } header: {
-                Text("Pace")
-            } footer: {
-                Text("Used to work out start-by dates from each item's length. Films and albums always count as 1 day.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                Toggle("Deadline reminders", isOn: deadlineRemindersEnabledBinding)
-                    .disabled(model.phase == .opening)
-
-                Toggle("Behind alerts", isOn: behindAlertsBinding)
-                    .disabled(model.phase == .opening)
-
-                Toggle("Also notify on this Mac", isOn: alsoNotifyOnThisMacBinding)
-
-                Toggle("Open at login and show Today in the menu bar", isOn: showTodayBinding)
-
-                DatePicker(
-                    "Reminder time",
-                    selection: deadlineReminderTimeBinding,
-                    displayedComponents: .hourAndMinute
-                )
-                .disabled(model.phase == .opening || (!deadlineReminders.enabled && !model.snapshot.config.behindAlerts))
-            } header: {
-                Text("Notifications")
-            } footer: {
-                Text(
-                    "Your iPhone sends Cairn’s notifications. Turn on “Also notify on this Mac” to get them here as well. "
-                        + "Behind alerts fire once when a deadline item eats into its slack, "
-                        + "and again only if it would miss the deadline."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-
-            Section {
-                if sessions.isResolvingAccess && sessions.access != .full {
-                    LabeledContent("Calendar") {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                } else if sessions.access == .denied {
-                    LabeledContent("Calendar") {
-                        Button("Open System Settings") {
-                            CalendarPrivacySettings.open()
-                        }
-                    }
-                } else if sessions.access != .full {
-                    LabeledContent("Calendar") {
-                        Button("Allow Calendar Access") {
-                            Task { await sessions.requestAccess(usualTimeFallback: sessionFallback) }
-                        }
-                        .disabled(model.phase == .opening)
-                    }
-                } else if sessions.writableCalendars.isEmpty {
-                    LabeledContent("Calendar") {
-                        Text("No calendars")
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Picker("Calendar", selection: calendarSelection) {
-                        ForEach(sessions.writableCalendars) { calendar in
-                            HStack(spacing: 6) {
-                                CalendarDot(color: calendar.color)
-                                Text(calendar.title)
-                            }
-                            .tag(calendar.id)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .disabled(model.phase == .opening)
-                }
+                calendarRow
 
                 Picker("Default length", selection: lengthSelection) {
-                    ForEach(sessionLengthOptions, id: \.self) { minutes in
+                    ForEach(
+                        SessionSettings.lengthOptions(including: model.snapshot.config.sessions.defaultLengthMinutes),
+                        id: \.self
+                    ) { minutes in
                         Text(SessionFormatting.length(minutes: minutes)).tag(minutes)
                     }
                 }
                 .pickerStyle(.menu)
-                .disabled(model.phase == .opening)
+                .disabled(isOpening)
 
                 LabeledContent("Usual time") {
                     Text(usualTimeLabel)
                         .foregroundStyle(.secondary)
                 }
-
-                paceRow("Pages per session", range: 1...999, value: amountBinding(\.pagesPerSession))
-                paceRow("Episodes per session", range: 1...99, value: amountBinding(\.episodesPerSession))
-                paceRow("Lessons per session", range: 1...99, value: amountBinding(\.lessonsPerSession))
             } header: {
-                Text("Reading Sessions")
+                Text("Calendar")
             } footer: {
-                Text("Sessions are ordinary events in this calendar, linked back to the item. Cairn reads your calendars on this Mac to find a free evening and warn about clashes; nothing leaves the device.")
+                Text("Sessions are ordinary events in this calendar, linked back to the item. Cairn reads your calendars on this Mac to find a free evening and warn about clashes. Nothing leaves the device.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section {
-                LabeledContent("Folder") {
-                    VStack(alignment: .trailing, spacing: 6) {
-                        Text(model.clippingsFolderURL.path)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                            .multilineTextAlignment(.trailing)
+            Section("Amount per Session") {
+                SettingsNumberRow(label: "Pages", value: amountBinding(\.pagesPerSession, range: 1...999), isDisabled: isOpening)
+                SettingsNumberRow(label: "Episodes", value: amountBinding(\.episodesPerSession, range: 1...99), isDisabled: isOpening)
+                SettingsNumberRow(label: "Lessons", value: amountBinding(\.lessonsPerSession, range: 1...99), isDisabled: isOpening)
+            }
+        }
+    }
 
-                        HStack(spacing: 8) {
-                            Button("Reset to Default") {
-                                model.resetClippingsFolderToDefault()
-                            }
-                            .disabled(!model.isUsingCustomClippingsBookmark)
-
-                            Button("Choose…") {
-                                FolderPickers.chooseClippingsFolder(model: model)
-                            }
-                        }
-                    }
-                }
-            } header: {
-                Text("Clippings Folder")
-            } footer: {
-                if let status = model.clippingsStatusMessage {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                } else {
-                    Text("Cairn reads Markdown frontmatter from this folder without modifying any notes.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+    @ViewBuilder
+    private var calendarRow: some View {
+        if sessions.isResolvingAccess && sessions.access != .full {
+            LabeledContent("Calendar") {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        } else if sessions.access == .denied {
+            LabeledContent("Calendar") {
+                Button("Open System Settings") {
+                    CalendarPrivacySettings.open()
                 }
             }
-
-            Section {
-                LabeledContent("Folder") {
-                    VStack(alignment: .trailing, spacing: 6) {
-                        Text(model.deepwellFolderURL?.path ?? "Not chosen")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                            .multilineTextAlignment(.trailing)
-
-                        HStack(spacing: 8) {
-                            Button("Clear") {
-                                model.clearDeepwellFolder()
-                            }
-                            .disabled(model.deepwellFolderURL == nil && !model.isUsingCustomDeepwellBookmark)
-
-                            Button("Choose…") {
-                                FolderPickers.chooseDeepwellFolder(model: model)
-                            }
-                        }
-                    }
+        } else if sessions.access != .full {
+            LabeledContent("Calendar") {
+                Button("Allow Calendar Access") {
+                    Task { await sessions.requestAccess(usualTimeFallback: fallback) }
                 }
-            } header: {
-                Text("Deepwell Library Folder")
-            } footer: {
-                if let status = model.deepwellStatusMessage {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                } else {
-                    Text("Choose iCloud Drive › Deepwell. Cairn reads finished items without modifying Deepwell's library.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                .disabled(isOpening)
             }
-
-            Section {
-                LabeledContent("Video sites") {
-                    TextField("youtube.com, youtu.be", text: $videoSitesText)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of: videoSitesText) { _, _ in markDirtyIfChanged() }
-                        .onSubmit { commitSiteListsIfDirty() }
-                }
-
-                LabeledContent("Episode sites") {
-                    TextField("liberopodcast.com, pushkin.fm, npr.org", text: $episodeSitesText)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of: episodeSitesText) { _, _ in markDirtyIfChanged() }
-                        .onSubmit { commitSiteListsIfDirty() }
-                }
-
-                LabeledContent("Deepwell-only sites") {
-                    TextField("substack.com, medium.com", text: $deepwellOnlySitesText)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of: deepwellOnlySitesText) { _, _ in markDirtyIfChanged() }
-                        .onSubmit { commitSiteListsIfDirty() }
-                }
-
-                HStack {
-                    Button("Reset Defaults") {
-                        let defaults = SiteLists.default
-                        loadSiteLists(defaults)
-                        model.updateSiteLists(defaults)
-                        isSiteListsDirty = false
-                    }
-                    .disabled(model.phase == .opening || model.snapshot.config.siteLists == SiteLists.default && !isSiteListsDirty)
-
-                    Spacer()
-
-                    Button("Save") {
-                        commitSiteListsIfDirty()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.phase == .opening || !isSiteListsDirty)
-                }
-            } header: {
-                Text("Site-to-Kind Lists")
-            } footer: {
-                Text("Comma-separated hostnames stored in Cairn.yaml. Subdomains match automatically; everything else is classified as an article.")
-                    .font(.caption)
+        } else if sessions.writableCalendars.isEmpty {
+            LabeledContent("Calendar") {
+                Text("No calendars")
                     .foregroundStyle(.secondary)
             }
+        } else {
+            Picker("Calendar", selection: calendarSelection) {
+                ForEach(sessions.writableCalendars) { calendar in
+                    HStack(spacing: 6) {
+                        CalendarDot(color: calendar.color)
+                        Text(calendar.title)
+                    }
+                    .tag(calendar.id)
+                }
+            }
+            .pickerStyle(.menu)
+            .disabled(isOpening)
+        }
+    }
+}
 
+// MARK: - Import
+
+private struct ImportSettingsTab: View {
+    let model: AppModel
+
+    @State private var isConfirmingClear = false
+
+    private var isImportDisabled: Bool { model.phase == .opening || model.isImporting }
+
+    var body: some View {
+        SettingsTabForm {
             Section {
                 LabeledContent("Goodreads") {
                     HStack(spacing: 12) {
@@ -403,24 +382,23 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        Button("Import Goodreads CSV…") {
+                        Button("Import CSV…") {
                             model.promptAndImportGoodreadsCSV()
                         }
-                        .disabled(model.phase == .opening || model.isImporting)
+                        .disabled(isImportDisabled)
                     }
                 }
 
                 LabeledContent("IMDb") {
-                    Button("Import IMDb CSVs…") {
+                    Button("Import CSVs…") {
                         model.promptAndImportIMDbCSVs()
                     }
-                    .disabled(model.phase == .opening || model.isImporting)
+                    .disabled(isImportDisabled)
                 }
 
                 if let report = model.lastImportReport {
                     LabeledContent("Last import") {
                         Text("\(report.addedCount) added, \(report.updatedCount) updated, \(report.reviewCount) for review")
-                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -431,98 +409,45 @@ struct SettingsView: View {
                             Text("\(model.pendingReviewRowCount) pending")
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
-                            Button("Open Review List…") {
+                            Button("Open…") {
                                 model.openPendingReviewList()
                             }
                         }
                     }
                 }
-                LabeledContent("Ignored IDs") {
+            } header: {
+                Text("Import")
+            } footer: {
+                Text("Running an import again adds only new items and attempts.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Ignored Items") {
+                LabeledContent {
                     HStack(spacing: 12) {
                         Text("\(model.ignoredIDCount)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
-                        Button("Clear") {
-                            model.clearIgnoredIDs()
+                        Button("Clear…") {
+                            isConfirmingClear = true
                         }
                         .disabled(model.phase == .opening || model.ignoredIDCount == 0)
                     }
+                } label: {
+                    SettingsRowLabel(title: "Ignored IDs", caption: "Deleted items that re-imports skip")
                 }
-            } header: {
-                Text("Imports & Ignored IDs")
-            } footer: {
-                Text("Re-running an import adds only new items and attempts. Deleted items' external IDs are stored in Cairn.yaml so re-imports skip them.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
-        .onAppear {
-            loadSiteLists(model.snapshot.config.siteLists)
-        }
-        .task {
-            await model.sessions.prepare(usualTimeFallback: sessionFallback)
-        }
-        .onChange(of: model.snapshot.config.siteLists) { _, updated in
-            if !isSiteListsDirty {
-                loadSiteLists(updated)
+        .confirmationDialog(
+            "Clear \(model.ignoredIDCount) ignored IDs?",
+            isPresented: $isConfirmingClear
+        ) {
+            Button("Clear", role: .destructive) {
+                model.clearIgnoredIDs()
             }
-        }
-        .onDisappear {
-            commitSiteListsIfDirty()
-        }
-    }
-
-    private func loadSiteLists(_ lists: SiteLists) {
-        videoSitesText = lists.video.joined(separator: ", ")
-        episodeSitesText = lists.episode.joined(separator: ", ")
-        deepwellOnlySitesText = lists.deepwellOnly.joined(separator: ", ")
-        isSiteListsDirty = false
-    }
-
-    private func markDirtyIfChanged() {
-        isSiteListsDirty = parsedSiteLists != model.snapshot.config.siteLists
-    }
-
-    private func commitSiteListsIfDirty() {
-        guard isSiteListsDirty, model.phase != .opening else { return }
-        let updated = parsedSiteLists
-        model.updateSiteLists(updated)
-        loadSiteLists(updated)
-    }
-
-    private static func parseHosts(_ text: String) -> [String] {
-        var seen = Set<String>()
-        var result: [String] = []
-        for token in text.components(separatedBy: CharacterSet(charactersIn: ",\n")) {
-            let cleaned = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard !cleaned.isEmpty, seen.insert(cleaned).inserted else { continue }
-            result.append(cleaned)
-        }
-        return result
-    }
-
-    @ViewBuilder
-    private func paceRow(
-        _ label: String,
-        range: ClosedRange<Int>,
-        value: Binding<Int>
-    ) -> some View {
-        LabeledContent(label) {
-            HStack(spacing: 8) {
-                TextField(label, value: value, format: .number)
-                    .textFieldStyle(.roundedBorder)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(width: 64)
-                    .disabled(model.phase == .opening)
-
-                Stepper(label, value: value, in: range)
-                    .labelsHidden()
-                    .disabled(model.phase == .opening)
-            }
+        } message: {
+            Text("The next import will add these deleted items again. This can't be undone.")
         }
     }
 }

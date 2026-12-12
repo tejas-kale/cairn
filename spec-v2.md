@@ -52,7 +52,7 @@ The interactive mockups are in [docs/explain/2026-12-11-proactive-mockups.html](
 
 ## 5. Mac: menu bar Today view
 
-- `MenuBarExtra` with the window style. Cairn opens at login (a Settings switch, on by default). The icon gets an orange dot while any item is behind or has a missed session.
+- `MenuBarExtra` with the window style. Cairn opens at login (a Settings switch, on by default, separate from the switch that shows Today in the menu bar). The icon gets an orange dot while any item is behind or has a missed session.
 - **Header:** "Today", the date, and a gear menu (Open Cairn ⌘O, Settings… ⌘,, Quit Cairn ⌘Q).
 - **Next:** one line for the next session (time, title, "in 1 h 18 min", end time), with a "…" menu: reschedule (next free evening / tomorrow same time / choose), Open in Calendar, Delete Session.
 - **One row per in-progress item:** a type tile, the title, the progress, and a +1 button. The +1 adds one day's pace for books, one episode or one lesson. Clicking the title opens a popover where the owner can type the exact position.
@@ -96,7 +96,8 @@ The interactive mockups are in [docs/explain/2026-12-11-proactive-mockups.html](
 | Default session length | `Cairn.yaml` | 1½ hours |
 | Usual time | learned; fallback in `Cairn.yaml` | 21:00 |
 | Amount per session (book, series, course) | `Cairn.yaml` | 45 pages, 2 episodes, 1 lesson |
-| Open at login with menu bar | Mac preferences | on |
+| Show Today in the menu bar | Mac preferences | on |
+| Open at login | Mac preferences | on |
 
 ## 9. Left to the build
 
