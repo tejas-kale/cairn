@@ -114,12 +114,15 @@ private struct FolderMenu: View {
     }
 }
 
-/// The Site Kinds table. A kind change saves at once; a site name saves on Return or when the field loses focus.
+/// The Site Kinds table. Adding, removing or changing a kind saves at once; typing a site name saves
+/// after a short pause, on Return, or when the field loses focus. Nothing is written until the owner edits.
 private struct SiteKindsTable: View {
     let model: AppModel
 
     @State private var rows: [SiteKindRow] = []
     @State private var selection: SiteKindRow.ID?
+    @State private var hasEdits = false
+    @State private var pendingSave: Task<Void, Never>?
     @FocusState private var focusedRow: SiteKindRow.ID?
 
     private var isOpening: Bool { model.phase == .opening }
@@ -172,8 +175,10 @@ private struct SiteKindsTable: View {
                 Spacer()
 
                 Button("Reset to Defaults") {
+                    pendingSave?.cancel()
                     rows = SiteLists.default.rows
                     selection = nil
+                    hasEdits = false
                     model.updateSiteLists(.default)
                 }
                 .disabled(savedLists == .default && SiteLists(rows: rows) == .default)
@@ -184,7 +189,8 @@ private struct SiteKindsTable: View {
         }
         .onAppear { rows = savedLists.rows }
         .onChange(of: savedLists) { _, updated in
-            if SiteLists(rows: rows) != updated {
+            // An unsaved draft wins over a refresh from disk; the draft's save brings the two back together.
+            if !hasEdits && SiteLists(rows: rows) != updated {
                 rows = updated.rows
             }
         }
@@ -197,7 +203,10 @@ private struct SiteKindsTable: View {
             get: { rows.first { $0.id == id }?.host ?? "" },
             set: { newValue in
                 guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+                guard rows[index].host != newValue else { return }
                 rows[index].host = newValue
+                hasEdits = true
+                scheduleSave()
             }
         )
     }
@@ -207,7 +216,9 @@ private struct SiteKindsTable: View {
             get: { rows.first { $0.id == id }?.kind ?? .video },
             set: { newValue in
                 guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+                guard rows[index].kind != newValue else { return }
                 rows[index].kind = newValue
+                hasEdits = true
                 save()
             }
         )
@@ -224,18 +235,30 @@ private struct SiteKindsTable: View {
         guard let selection else { return }
         rows.removeAll { $0.id == selection }
         self.selection = nil
+        hasEdits = true
         save()
     }
 
-    /// Writes the table to Cairn.yaml when it differs from what is saved, and shows each host as stored.
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        pendingSave = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            save()
+        }
+    }
+
+    /// Writes the owner's edits to Cairn.yaml, and shows each host as stored once its field is left.
     private func save() {
-        guard !isOpening else { return }
-        for index in rows.indices {
+        pendingSave?.cancel()
+        guard hasEdits, !isOpening else { return }
+        for index in rows.indices where rows[index].id != focusedRow {
             if let host = SiteLists.normalizedHost(rows[index].host) {
                 rows[index].host = host
             }
         }
         let lists = SiteLists(rows: rows)
+        hasEdits = false
         guard lists != savedLists else { return }
         model.updateSiteLists(lists)
     }

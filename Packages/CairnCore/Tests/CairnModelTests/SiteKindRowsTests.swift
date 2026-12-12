@@ -48,19 +48,28 @@ final class SiteKindRowsTests: XCTestCase {
     func testAPastedLinkKeepsOnlyItsHost() {
         let lists = SiteLists(rows: [SiteKindRow(host: "https://www.Vimeo.com/channels/staff", kind: .video)])
 
-        XCTAssertEqual(lists.video, ["www.vimeo.com"])
+        XCTAssertEqual(lists.video, ["vimeo.com"])
     }
 
-    func testTheFirstRowWinsWhenAHostIsListedTwice() {
-        let rows = [
-            SiteKindRow(host: "npr.org", kind: .episode),
-            SiteKindRow(host: "NPR.org", kind: .video),
-        ]
-
-        let lists = SiteLists(rows: rows)
+    func testALeadingWwwIsDroppedTheWayClassificationComparesHosts() {
+        let lists = SiteLists(rows: [SiteKindRow(host: "WWW.npr.org", kind: .episode)])
 
         XCTAssertEqual(lists.episode, ["npr.org"])
-        XCTAssertEqual(lists.video, [])
+    }
+
+    func testAHostRepeatedInOneKindIsKeptOnce() {
+        let rows = [
+            SiteKindRow(host: "npr.org", kind: .episode),
+            SiteKindRow(host: "NPR.org", kind: .episode),
+        ]
+
+        XCTAssertEqual(SiteLists(rows: rows).episode, ["npr.org"])
+    }
+
+    func testAHostInTwoListsKeepsBothMemberships() {
+        let lists = SiteLists(video: [], episode: ["substack.com"], deepwellOnly: ["substack.com"])
+
+        XCTAssertEqual(SiteLists(rows: lists.rows), lists)
     }
 
     func testEveryKindHasATitleForThePicker() {

@@ -27,6 +27,11 @@ public struct SiteKindRow: Identifiable, Hashable, Sendable {
         self.host = host
         self.kind = kind
     }
+
+    fileprivate struct Key: Hashable {
+        let host: String
+        let kind: SiteKind
+    }
 }
 
 extension SiteLists {
@@ -37,13 +42,16 @@ extension SiteLists {
             + deepwellOnly.map { SiteKindRow(host: $0, kind: .deepwellOnly) }
     }
 
-    /// Builds the lists from table rows. Blank rows are left out, hosts are trimmed and
-    /// lowercased, a pasted link keeps only its host, and the first row wins for a repeated host.
+    /// Builds the lists from table rows. Blank rows are left out, hosts are compared the way
+    /// `SiteHost` compares them, a pasted link keeps only its host, and a host repeated in one
+    /// list is kept once. A host may stay in more than one list.
     public init(rows: [SiteKindRow]) {
-        var seen = Set<String>()
+        var seen = Set<SiteKindRow.Key>()
         var lists = SiteLists(video: [], episode: [], deepwellOnly: [])
         for row in rows {
-            guard let host = Self.normalizedHost(row.host), seen.insert(host).inserted else { continue }
+            guard let host = Self.normalizedHost(row.host),
+                  seen.insert(SiteKindRow.Key(host: host, kind: row.kind)).inserted
+            else { continue }
             switch row.kind {
             case .video: lists.video.append(host)
             case .episode: lists.episode.append(host)
@@ -56,10 +64,8 @@ extension SiteLists {
     /// The host to store for what the owner typed, or nil when there is nothing to store.
     public static func normalizedHost(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty else { return nil }
-        if trimmed.contains("://") {
-            return URL(string: trimmed)?.host()
-        }
-        return trimmed
+        let host = trimmed.contains("://") ? URL(string: trimmed)?.host() ?? "" : trimmed
+        let normalized = SiteHost.normalize(host)
+        return normalized.isEmpty ? nil : normalized
     }
 }

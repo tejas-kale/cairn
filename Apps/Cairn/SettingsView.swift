@@ -311,8 +311,8 @@ private struct SessionsSettingsTab: View {
 
             Section("Amount per Session") {
                 SettingsNumberRow(label: "Pages", value: amountBinding(\.pagesPerSession, range: 1...999), isDisabled: isOpening)
-                SettingsNumberRow(label: "Episodes", value: amountBinding(\.episodesPerSession, range: 1...99), isDisabled: isOpening)
-                SettingsNumberRow(label: "Lessons", value: amountBinding(\.lessonsPerSession, range: 1...99), isDisabled: isOpening)
+                SettingsNumberRow(label: "Episodes", value: amountBinding(\.episodesPerSession, range: 1...999), isDisabled: isOpening)
+                SettingsNumberRow(label: "Lessons", value: amountBinding(\.lessonsPerSession, range: 1...999), isDisabled: isOpening)
             }
         }
     }

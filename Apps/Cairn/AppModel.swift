@@ -115,11 +115,8 @@ final class AppModel {
     static let alsoNotifyOnThisMacKey = "alsoNotifyOnThisMac"
 
     /// Device preference key for "Show Today in the menu bar" (spec-v2 §8). On by default.
-    /// Before the Settings redesign this key also meant "Open at login".
-    static let showTodayInMenuBarKey = "showTodayInMenuBar"
-
-    /// Device preference key for "Open at login" (spec-v2 §8).
-    static let openAtLoginKey = "openAtLogin"
+    /// Before the Settings redesign this key also meant "Open at login" (see `OpenAtLoginPreference`).
+    static let showTodayInMenuBarKey = OpenAtLoginPreference.legacyShowTodayKey
 
     /// The menu bar Today view (spec-v2 §5), rebuilt when the library or the calendar changes.
     private(set) var today = TodaySnapshot.empty
@@ -137,15 +134,9 @@ final class AppModel {
     var openAtLogin: Bool {
         didSet {
             guard openAtLogin != oldValue else { return }
-            devicePreferences.set(openAtLogin, forKey: Self.openAtLoginKey)
+            OpenAtLoginPreference.save(openAtLogin, to: devicePreferences)
             updateLoginItem()
         }
-    }
-
-    /// The stored Open at login setting. An owner who set the old combined switch keeps that choice.
-    static func storedOpenAtLogin(in preferences: UserDefaults) -> Bool {
-        if let value = preferences.object(forKey: openAtLoginKey) as? Bool { return value }
-        return preferences.object(forKey: showTodayInMenuBarKey) as? Bool ?? true
     }
 
     /// Registers or removes the login item to match the setting.
@@ -269,7 +260,7 @@ final class AppModel {
         self.devicePreferences = devicePreferences
         self.alsoNotifyOnThisMac = devicePreferences.bool(forKey: Self.alsoNotifyOnThisMacKey)
         self.showTodayInMenuBar = devicePreferences.object(forKey: Self.showTodayInMenuBarKey) as? Bool ?? true
-        self.openAtLogin = Self.storedOpenAtLogin(in: devicePreferences)
+        self.openAtLogin = OpenAtLoginPreference.load(from: devicePreferences)
 
         let limiter = RateLimiter()
         self.rateLimiter = limiter
