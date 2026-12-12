@@ -15,11 +15,7 @@ struct TodayMenuBarIcon: View {
     }
 
     static func image(needsAttention: Bool) -> NSImage {
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        guard let symbol = NSImage(systemSymbolName: "books.vertical", accessibilityDescription: "Cairn")?
-            .withSymbolConfiguration(config) else {
-            return NSImage()
-        }
+        let symbol = cairnSymbol()
         guard needsAttention else {
             symbol.isTemplate = true
             return symbol
@@ -44,6 +40,46 @@ struct TodayMenuBarIcon: View {
             return true
         }
         image.isTemplate = false
+        return image
+    }
+
+    /// The app icon's four stones as a one-colour silhouette, with a thin gap under each stone.
+    static func cairnSymbol() -> NSImage {
+        // Each stone's bounds in Design/AppIcon/fullbleed-1024.png (1024 px, y down), top stone first.
+        let stones: [NSRect] = [
+            NSRect(x: 403, y: 230, width: 213, height: 108),
+            NSRect(x: 346, y: 330, width: 332, height: 122),
+            NSRect(x: 288, y: 442, width: 448, height: 158),
+            NSRect(x: 221, y: 582, width: 579, height: 203),
+        ]
+        let bounds = stones.reduce(stones[0]) { $0.union($1) }
+        let size = NSSize(width: 18, height: 16)
+        let image = NSImage(size: size, flipped: true) { rect in
+            guard let context = NSGraphicsContext.current else { return false }
+            let scale = min(rect.width / bounds.width, rect.height / bounds.height)
+            let offset = NSPoint(
+                x: (rect.width - bounds.width * scale) / 2,
+                y: (rect.height - bounds.height * scale) / 2
+            )
+            func oval(_ stone: NSRect, inset: CGFloat) -> NSBezierPath {
+                NSBezierPath(ovalIn: NSRect(
+                    x: offset.x + (stone.minX - bounds.minX) * scale,
+                    y: offset.y + (stone.minY - bounds.minY) * scale,
+                    width: stone.width * scale,
+                    height: stone.height * scale
+                ).insetBy(dx: inset, dy: inset))
+            }
+            // Bottom stone first. Each stone above clears a 1 pt gap so the stones read separately.
+            NSColor.black.setFill()
+            for stone in stones.reversed() {
+                context.compositingOperation = .clear
+                oval(stone, inset: -1).fill()
+                context.compositingOperation = .sourceOver
+                oval(stone, inset: 0).fill()
+            }
+            return true
+        }
+        image.accessibilityDescription = "Cairn"
         return image
     }
 }
