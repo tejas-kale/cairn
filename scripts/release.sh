@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Archive Cairn for the Mac (app + Share extension), export it for App Store Connect,
+# Archive Cairn for the Mac (app + Share extension) or the iPhone, export it for App Store Connect,
 # validate it and upload it to TestFlight. See docs/ci.md.
 #
 #   scripts/release.sh                 bump CURRENT_PROJECT_VERSION, archive, export, validate, upload (Mac)
+#   scripts/release.sh --platform ios  the same for the iPhone app (one bump serves both: add --keep-build to the second)
 #   scripts/release.sh --export-only   bump, archive, export and check the package locally; no App Store Connect
 #   scripts/release.sh --keep-build    reuse the current build number (e.g. re-run after a failed archive or upload)
 #   scripts/release.sh --build N       use build number N instead of bumping (the nightly workflow; see docs/ci.md)
@@ -31,7 +32,7 @@ while (( $# )); do
     --platform) shift; PLATFORM="${1:-}" ;;
     --platform=*) PLATFORM="${1#--platform=}" ;;
     --build) shift; FIXED_BUILD="${1:-}" ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "error: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -39,13 +40,14 @@ done
 
 die() { echo "error: $*" >&2; exit 1; }
 [[ -z "$FIXED_BUILD" || "$FIXED_BUILD" =~ ^[0-9]+$ ]] || die "--build needs a whole number (got '$FIXED_BUILD')"
-[[ "$PLATFORM" == mac ]] || die "Cairn is macOS-only (--platform must be mac, got '$PLATFORM')"
-SCHEME=Cairn
-DEST='generic/platform=macOS'
-ALTOOL_TYPE=macos
-ARCHIVE="$OUT/mac/Cairn.xcarchive"
-EXPORT="$OUT/mac/export"
-UPLOADED="$OUT/uploaded-mac"
+case "$PLATFORM" in
+  mac) SCHEME=Cairn;      DEST='generic/platform=macOS'; ALTOOL_TYPE=macos ;;
+  ios) SCHEME=CairniPhone; DEST='generic/platform=iOS';   ALTOOL_TYPE=ios ;;
+  *) die "--platform must be mac or ios (got '$PLATFORM')" ;;
+esac
+ARCHIVE="$OUT/$PLATFORM/Cairn.xcarchive"
+EXPORT="$OUT/$PLATFORM/export"
+UPLOADED="$OUT/uploaded-$PLATFORM"
 command -v xcodegen >/dev/null || die "xcodegen not found (brew install xcodegen)"
 
 TEAM=$(sed -nE 's/^[[:space:]]*DEVELOPMENT_TEAM:[[:space:]]*"?([A-Z0-9]{10})"?.*/\1/p' "$SPEC" | head -1)
@@ -90,10 +92,11 @@ SIGN_ARGS=(-allowProvisioningUpdates)
 EXPORT_ARGS=(-allowProvisioningUpdates)
 EXPORT_SIGNING="<key>signingStyle</key><string>automatic</string>"
 if [[ "${CI_SIGNING:-}" == manual ]]; then
-  want=OSX
-  idkey=com.apple.application-identifier
+  # Mac profiles carry com.apple.application-identifier; iOS profiles carry application-identifier.
+  if [[ $PLATFORM == mac ]]; then want=OSX; idkey=com.apple.application-identifier
+  else want=iOS; idkey=application-identifier; fi
   mkdir -p "$OUT"
-  XCCONFIG="$OUT/signing-mac.xcconfig"
+  XCCONFIG="$OUT/signing-$PLATFORM.xcconfig"
   {
     echo "CODE_SIGN_STYLE = Manual"
     echo "CODE_SIGN_IDENTITY = Apple Distribution"
@@ -102,7 +105,7 @@ if [[ "${CI_SIGNING:-}" == manual ]]; then
   } > "$XCCONFIG"
   map="" found=0
   shopt -s nullglob
-  for f in "$PROFILES_DIR"/*.provisionprofile; do
+  for f in "$PROFILES_DIR"/*.provisionprofile "$PROFILES_DIR"/*.mobileprovision; do
     plist="$OUT/profile.plist"
     security cms -D -i "$f" > "$plist" 2>/dev/null || die "$f is not a provisioning profile"
     [[ $(/usr/libexec/PlistBuddy -c "Print :Platform:0" "$plist") == "$want" ]] || continue
@@ -120,15 +123,18 @@ if [[ "${CI_SIGNING:-}" == manual ]]; then
   done
   shopt -u nullglob
   rm -f "$OUT/profile.plist"
-  (( found > 0 )) || die "no OSX profiles in Config/profiles/"
+  (( found > 0 )) || die "no $want profiles in Config/profiles/"
   SIGN_ARGS=(-xcconfig "$XCCONFIG")
   EXPORT_ARGS=()
-  installer=$(security find-identity -v | sed -nE 's/^ *[0-9]+\) ([0-9A-F]{40}) "(3rd Party Mac Developer Installer|Mac Installer Distribution).*/\1/p' | head -1)
-  [[ -n "$installer" ]] || die "no Mac Installer Distribution identity in the keychain"
   EXPORT_SIGNING="<key>signingStyle</key><string>manual</string>
 	<key>signingCertificate</key><string>Apple Distribution</string>
-	<key>provisioningProfiles</key><dict>$map</dict>
+	<key>provisioningProfiles</key><dict>$map</dict>"
+  if [[ $PLATFORM == mac ]]; then
+    installer=$(security find-identity -v | sed -nE 's/^ *[0-9]+\) ([0-9A-F]{40}) "(3rd Party Mac Developer Installer|Mac Installer Distribution).*/\1/p' | head -1)
+    [[ -n "$installer" ]] || die "no Mac Installer Distribution identity in the keychain"
+    EXPORT_SIGNING+="
 	<key>installerSigningCertificate</key><string>$installer</string>"
+  fi
 fi
 
 # --- Build number -------------------------------------------------------------------------------------------
@@ -144,7 +150,7 @@ elif [[ $EXPORT_ONLY == 0 ]] && grep -qx "$BUILD" "$UPLOADED" 2>/dev/null; then
   die "build $BUILD was already uploaded; run without --keep-build to bump it"
 fi
 VERSION=$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([0-9.]+)"?.*/\1/p' "$SPEC" | head -1)
-echo "==> Cairn $VERSION ($BUILD) for mac, team $TEAM"
+echo "==> Cairn $VERSION ($BUILD) for $PLATFORM, team $TEAM"
 
 mkdir -p "$(dirname "$ARCHIVE")"
 rm -rf "$ARCHIVE" "$EXPORT"
@@ -189,12 +195,30 @@ check_bundle() {
 }
 plist_has() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" >/dev/null 2>&1; }
 
-PKG=$(ls "$EXPORT"/*.pkg 2>/dev/null | head -1 || true)
-[[ -n "$PKG" ]] || die "export produced no .pkg in $EXPORT"
-echo "==> Checking the package locally"
-pkgutil --check-signature "$PKG" | sed -n '1,4p'
-CHECK="$OUT/mac/pkg-check"
-rm -rf "$CHECK"
+if [[ $PLATFORM == mac ]]; then
+  PKG=$(ls "$EXPORT"/*.pkg 2>/dev/null | head -1 || true)
+  [[ -n "$PKG" ]] || die "export produced no .pkg in $EXPORT"
+  echo "==> Checking the package locally"
+  pkgutil --check-signature "$PKG" | sed -n '1,4p'
+  CHECK="$OUT/mac/pkg-check"
+  rm -rf "$CHECK"
+else
+  PKG=$(ls "$EXPORT"/*.ipa 2>/dev/null | head -1 || true)
+  [[ -n "$PKG" ]] || die "export produced no .ipa in $EXPORT"
+  echo "==> Checking the package locally"
+  CHECK="$OUT/ios/ipa-check"
+  rm -rf "$CHECK"
+  ditto -x -k "$PKG" "$CHECK"
+  APP=$(find "$CHECK/Payload" -maxdepth 1 -name '*.app' -type d | head -1)
+  [[ -n "$APP" ]] || die "no .app inside $PKG"
+  for bundle in "$APP" "$APP"/PlugIns/*.appex; do
+    [[ -e "$bundle" ]] || continue
+    check_bundle "$bundle" embedded.mobileprovision
+  done
+  plist_has "$APP/Info.plist" CFBundleIconName || die "no app icon (asset catalog AppIcon)"
+  plist_has "$APP/Info.plist" ITSAppUsesNonExemptEncryption || die "Info.plist lacks ITSAppUsesNonExemptEncryption"
+  rm -rf "$CHECK"
+fi
 pkgutil --expand-full "$PKG" "$CHECK" >/dev/null
 APP=$(find "$CHECK" -maxdepth 3 -name '*.app' -type d | head -1)
 [[ -n "$APP" ]] || die "no .app inside $PKG"
@@ -219,11 +243,11 @@ echo "==> Validating with App Store Connect"
 xcrun altool --validate-app -f "$PKG" -t "$ALTOOL_TYPE" "${AUTH_ALTOOL[@]}"
 
 echo "==> Uploading build $BUILD to TestFlight"
-UPLOAD_LOG="$OUT/upload-mac.log"
+UPLOAD_LOG="$OUT/upload-$PLATFORM.log"
 xcrun altool --upload-app -f "$PKG" -t "$ALTOOL_TYPE" "${AUTH_ALTOOL[@]}" 2>&1 | tee "$UPLOAD_LOG"
 echo "$BUILD" >> "$UPLOADED"
 DELIVERY=$(sed -nE 's/^Delivery UUID: ([0-9a-fA-F-]+).*/\1/p' "$UPLOAD_LOG" | tail -1)
-echo "==> Uploaded Cairn $VERSION ($BUILD) for mac, delivery ${DELIVERY:-unknown}."
+echo "==> Uploaded Cairn $VERSION ($BUILD) for $PLATFORM, delivery ${DELIVERY:-unknown}."
 
 [[ -n "$DELIVERY" ]] || die "no Delivery UUID in the upload output; check App Store Connect by hand"
 echo "==> Waiting for App Store Connect processing (up to 20 minutes)"

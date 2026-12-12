@@ -1,4 +1,4 @@
-# Nightly TestFlight build of main (macOS) when main changed since the last successful run. The App Store Connect
+# Nightly TestFlight build of main (Mac and iPhone) when main changed since the last successful run. The App Store Connect
 # key, distribution certificate, and TMDB API key live in the "testflight" environment, which only main may use.
 # See docs/ci.md.
 name: TestFlight
@@ -58,6 +58,7 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Install the signing identities and keys
+        id: signing
         env:
           DIST_P12: ${{ secrets.DIST_P12 }}
           DIST_P12_PASSWORD: ${{ secrets.DIST_P12_PASSWORD }}
@@ -93,6 +94,17 @@ jobs:
         run: |
           ASC_KEY_PATH="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" \
             scripts/release.sh --platform mac --build $((1000 + GITHUB_RUN_NUMBER))
+      # Runs even when the Mac failed, so one platform's problem doesn't hold back the other. Same build number:
+      # App Store Connect counts builds per platform.
+      - name: Ship iPhone
+        if: ${{ !cancelled() && steps.signing.outcome == 'success' }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          CI_SIGNING: manual
+        run: |
+          ASC_KEY_PATH="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" \
+            scripts/release.sh --platform ios --build $((1000 + GITHUB_RUN_NUMBER))
       - name: Remove keys and keychain
         if: always()
         run: |
