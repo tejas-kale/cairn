@@ -202,6 +202,20 @@ if [[ $PLATFORM == mac ]]; then
   pkgutil --check-signature "$PKG" | sed -n '1,4p'
   CHECK="$OUT/mac/pkg-check"
   rm -rf "$CHECK"
+  pkgutil --expand-full "$PKG" "$CHECK" >/dev/null
+  APP=$(find "$CHECK" -maxdepth 3 -name '*.app' -type d | head -1)
+  [[ -n "$APP" ]] || die "no .app inside $PKG"
+  for bundle in "$APP" "$APP"/Contents/PlugIns/*.appex; do
+    [[ -e "$bundle" ]] || continue
+    check_bundle "$bundle" Contents/embedded.provisionprofile
+    codesign -d --entitlements - --xml "$bundle" 2>/dev/null | grep 'com.apple.security.app-sandbox' >/dev/null \
+      || die "$(basename "$bundle") lacks the App Sandbox entitlement"
+  done
+  codesign -dv "$APP" 2>&1 | grep 'flags=.*runtime' >/dev/null || die "$(basename "$APP") lacks the hardened runtime"
+  plist_has "$APP/Contents/Info.plist" CFBundleIconName || die "no app icon (asset catalog AppIcon)"
+  plist_has "$APP/Contents/Info.plist" LSApplicationCategoryType || die "Info.plist lacks LSApplicationCategoryType"
+  plist_has "$APP/Contents/Info.plist" ITSAppUsesNonExemptEncryption || die "Info.plist lacks ITSAppUsesNonExemptEncryption"
+  rm -rf "$CHECK"
 else
   PKG=$(ls "$EXPORT"/*.ipa 2>/dev/null | head -1 || true)
   [[ -n "$PKG" ]] || die "export produced no .ipa in $EXPORT"
@@ -219,20 +233,6 @@ else
   plist_has "$APP/Info.plist" ITSAppUsesNonExemptEncryption || die "Info.plist lacks ITSAppUsesNonExemptEncryption"
   rm -rf "$CHECK"
 fi
-pkgutil --expand-full "$PKG" "$CHECK" >/dev/null
-APP=$(find "$CHECK" -maxdepth 3 -name '*.app' -type d | head -1)
-[[ -n "$APP" ]] || die "no .app inside $PKG"
-for bundle in "$APP" "$APP"/Contents/PlugIns/*.appex; do
-  [[ -e "$bundle" ]] || continue
-  check_bundle "$bundle" Contents/embedded.provisionprofile
-  codesign -d --entitlements - --xml "$bundle" 2>/dev/null | grep 'com.apple.security.app-sandbox' >/dev/null \
-    || die "$(basename "$bundle") lacks the App Sandbox entitlement"
-done
-codesign -dv "$APP" 2>&1 | grep 'flags=.*runtime' >/dev/null || die "$(basename "$APP") lacks the hardened runtime"
-plist_has "$APP/Contents/Info.plist" CFBundleIconName || die "no app icon (asset catalog AppIcon)"
-plist_has "$APP/Contents/Info.plist" LSApplicationCategoryType || die "Info.plist lacks LSApplicationCategoryType"
-plist_has "$APP/Contents/Info.plist" ITSAppUsesNonExemptEncryption || die "Info.plist lacks ITSAppUsesNonExemptEncryption"
-rm -rf "$CHECK"
 
 if [[ $EXPORT_ONLY == 1 ]]; then
   echo "==> Done (export only): $PKG"
