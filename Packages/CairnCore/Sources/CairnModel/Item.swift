@@ -303,6 +303,8 @@ public struct Attempt: Hashable, Codable, Sendable {
     public var seasons: [SeasonFinish]
     /// Dated episode entries for a series attempt (GLOSSARY.md: Episode entry).
     public var episodes: [EpisodeEntry]
+    /// Entries deleted on this attempt, kept so an iCloud conflict merge does not bring them back.
+    public var deletedEpisodes: [EpisodeEntry]
     public var origin: Origin
 
     public init(
@@ -315,6 +317,7 @@ public struct Attempt: Hashable, Codable, Sendable {
         progressLogged: Date? = nil,
         seasons: [SeasonFinish] = [],
         episodes: [EpisodeEntry] = [],
+        deletedEpisodes: [EpisodeEntry] = [],
         origin: Origin = .cairn
     ) {
         self.start = start
@@ -326,6 +329,7 @@ public struct Attempt: Hashable, Codable, Sendable {
         self.progressLogged = progressLogged
         self.seasons = seasons
         self.episodes = episodes
+        self.deletedEpisodes = deletedEpisodes
         self.origin = origin
     }
 }
@@ -407,6 +411,7 @@ public enum AttemptError: Error, Equatable, LocalizedError, Sendable {
     case seasonFinishOnlyForSeries
     case invalidSeasonNumber
     case invalidEpisodeNumber
+    case episodeBeyondSeason(season: Int, count: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -424,6 +429,8 @@ public enum AttemptError: Error, Equatable, LocalizedError, Sendable {
             "Season number must be at least 1."
         case .invalidEpisodeNumber:
             "Episode number must be at least 1."
+        case let .episodeBeyondSeason(season, count):
+            "Season \(season) has \(count) episodes."
         }
     }
 }

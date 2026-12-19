@@ -75,10 +75,19 @@ public enum ItemMerger {
         let seasons = Set(newer.seasons.map(\.season))
         merged.seasons = (newer.seasons + older.seasons.filter { !seasons.contains($0.season) })
             .sorted { $0.season < $1.season }
-        // Episode entries from both sides; for the same episode the newer side's date wins.
-        let newerEpisodes = Set(newer.episodes.map { [$0.season, $0.episode] })
-        merged.episodes = (newer.episodes + older.episodes.filter { !newerEpisodes.contains([$0.season, $0.episode]) })
-            .sorted { ($0.date, $0.season, $0.episode) < ($1.date, $1.season, $1.episode) }
+        // Episode entries from both sides, less any entry the other side deleted.
+        let deleted = Set(newer.deletedEpisodes + older.deletedEpisodes)
+        let kept = Set(newer.episodes.filter { !older.deletedEpisodes.contains($0) })
+            .union(older.episodes.filter { !newer.deletedEpisodes.contains($0) })
+        merged.episodes = kept.sorted(by: EpisodeEntry.fileOrder)
+        merged.deletedEpisodes = deleted.subtracting(kept).sorted(by: EpisodeEntry.fileOrder)
+        // A deleted entry must not hold the position up: fall back to the highest entry left.
+        if case let .seasonEpisode(season, episode)? = merged.progress,
+           deleted.contains(where: { $0.season == season && $0.episode == episode }),
+           !kept.contains(where: { $0.season == season && $0.episode == episode }),
+           let highest = kept.max(by: { ($0.season, $0.episode) < ($1.season, $1.episode) }) {
+            merged.progress = .seasonEpisode(season: highest.season, episode: highest.episode)
+        }
         return merged
     }
 

@@ -100,6 +100,12 @@ struct TodayPanel: View {
                 .padding(.top, 12)
                 .padding(.bottom, 8)
 
+            if let offer = model.seriesFinishOffer {
+                SeriesFinishRow(model: model, offer: offer)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+            }
+
             if let next = today.nextSession {
                 NextSessionRow(model: model, session: next)
                     .padding(.horizontal, 14)
@@ -443,6 +449,28 @@ struct MacTypeTile: View {
         case .album: Color(red: 255 / 255, green: 55 / 255, blue: 95 / 255)
         case .podcast: Color(red: 94 / 255, green: 92 / 255, blue: 230 / 255)
         case .course: Color(red: 0, green: 122 / 255, blue: 1)
+        }
+    }
+}
+
+/// "Finish the series?" in the panel, since +1 here can log a final episode while the main window is closed.
+private struct SeriesFinishRow: View {
+    let model: AppModel
+    let offer: SeriesFinishOffer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Finish the series?")
+                .font(.callout.weight(.semibold))
+            Text("That was the last episode of \(offer.title).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Finish") { model.confirmSeriesFinish() }
+                    .buttonStyle(.borderedProminent)
+                Button("Not Yet") { model.seriesFinishOffer = nil }
+            }
+            .controlSize(.small)
         }
     }
 }

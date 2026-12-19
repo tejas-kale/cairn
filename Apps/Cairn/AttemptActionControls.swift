@@ -268,20 +268,9 @@ struct EpisodeLogPopover: View {
 
     init(item: Item, onSave: @escaping (Int, Int, CalendarDate) -> Void) {
         self.onSave = onSave
-        // Suggest the episode after the position: the next season's first once a season's count is reached.
-        var season = 1
-        var episode = 1
-        if case let .seasonEpisode(s, e)? = item.openAttempt?.progress {
-            if let count = item.seasonEpisodeCounts[s], e >= count, item.seasonEpisodeCounts[s + 1] != nil {
-                season = s + 1
-                episode = 1
-            } else {
-                season = s
-                episode = e + 1
-            }
-        }
-        _seasonText = State(initialValue: String(season))
-        _episodeText = State(initialValue: String(episode))
+        let next = item.nextEpisode()
+        _seasonText = State(initialValue: String(next.season))
+        _episodeText = State(initialValue: String(next.episode))
     }
 
     private var parsed: (season: Int, episode: Int)? {

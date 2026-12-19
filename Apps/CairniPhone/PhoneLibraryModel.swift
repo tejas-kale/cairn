@@ -95,8 +95,8 @@ final class PhoneLibraryModel {
         }
         let today = CalendarDate.today()
         var result: EpisodeLogResult?
-        mutate(id) { result = try $0.logEpisode(season: season, episode: episode, on: today) }
-        if result?.offersSeriesFinish == true {
+        let saved = mutate(id) { result = try $0.logEpisode(season: season, episode: episode, on: today) }
+        if saved, result?.offersSeriesFinish == true {
             seriesFinishOffer = SeriesFinishOffer(itemID: id, title: stored.item.title, date: today)
         }
     }
@@ -334,12 +334,14 @@ final class PhoneLibraryModel {
     }
 
     /// Writes one item file through the same store as the Mac, then reloads.
-    private func mutate(_ id: UUID, transform: (inout Item) throws -> Void) {
+    /// Returns whether the item file was written.
+    @discardableResult
+    private func mutate(_ id: UUID, transform: (inout Item) throws -> Void) -> Bool {
         guard let libraryStore else {
             errorMessage = "The library is still opening."
-            return
+            return false
         }
-        guard let stored = item(for: id) else { return }
+        guard let stored = item(for: id) else { return false }
         do {
             let updated = try libraryStore.mutateItem(stored, transform: transform)
             if let index = snapshot.items.firstIndex(where: { $0.id == updated.id }) {
@@ -349,8 +351,10 @@ final class PhoneLibraryModel {
                 errorMessage = nil
             }
             refresh()
+            return true
         } catch {
             errorMessage = "Could not save \(stored.item.title): \(error.localizedDescription)"
+            return false
         }
     }
 

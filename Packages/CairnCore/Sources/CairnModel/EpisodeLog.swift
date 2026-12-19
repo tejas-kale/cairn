@@ -48,24 +48,35 @@ extension Item {
         }
     }
 
-    /// The entry at the open attempt's position, for "Watched up to S1 E3, 18 Dec"; nil when no entry matches it.
+    /// The latest entry at the open attempt's position, for "Watched up to S1 E3, 18 Dec"; nil when none matches.
     public var watchedUpTo: EpisodeEntry? {
         guard case let .seasonEpisode(season, episode)? = openAttempt?.progress else { return nil }
-        return openAttempt?.episodes.first { $0.season == season && $0.episode == episode }
+        return openAttempt?.episodes
+            .filter { $0.season == season && $0.episode == episode }
+            .max { $0.date < $1.date }
+    }
+
+    /// The episode after the open attempt's position: the next season's first once a season's known count
+    /// is reached, and S1 E1 before anything is logged. Used by +1 and the Mac Log Progress popover.
+    public func nextEpisode() -> (season: Int, episode: Int) {
+        guard case let .seasonEpisode(season, episode)? = openAttempt?.progress else { return (1, 1) }
+        if let count = seasonEpisodeCounts[season], episode >= count, seasonEpisodeCounts[season + 1] != nil {
+            return (season + 1, 1)
+        }
+        let (next, overflow) = episode.addingReportingOverflow(1)
+        return (season, overflow ? episode : next)
     }
 
     /// Whether `season`/`episode` is the last episode of the final season, as far as the stored counts know.
     public func isFinalEpisode(season: Int, episode: Int) -> Bool {
-        guard let finalSeason = seasonEpisodeCounts.keys.max(), season == finalSeason,
-              let count = seasonEpisodeCounts[finalSeason] else {
-            return false
-        }
-        return episode >= count
+        guard let finalSeason = seasonEpisodeCounts.keys.max(), season == finalSeason else { return false }
+        return seasonEpisodeCounts[finalSeason] == episode
     }
 
     /// Logs a finished episode dated `date` on the open attempt, starting one first if the series is queued.
     /// The position moves only forward. The season's last episode records its season finish; the final
-    /// episode of a bounded run is reported so the caller can ask before finishing.
+    /// episode of a bounded run is reported so the caller can ask before finishing. Logging an episode
+    /// again (a rewatch) adds a second entry; a mistaken entry is deleted and logged again.
     @discardableResult
     public mutating func logEpisode(
         season: Int,
@@ -78,6 +89,9 @@ extension Item {
         }
         guard season >= 1 else { throw AttemptError.invalidSeasonNumber }
         guard episode >= 1 else { throw AttemptError.invalidEpisodeNumber }
+        if let count = seasonEpisodeCounts[season], episode > count {
+            throw AttemptError.episodeBeyondSeason(season: season, count: count)
+        }
 
         var result = EpisodeLogResult()
         if openAttemptIndex == nil, status == .queued {
@@ -89,12 +103,12 @@ extension Item {
         }
 
         let entry = EpisodeEntry(season: season, episode: episode, date: date)
-        attempts[idx].episodes.removeAll { $0.season == season && $0.episode == episode }
-        attempts[idx].episodes.append(entry)
-        attempts[idx].episodes.sort { lhs, rhs in
-            if lhs.date != rhs.date { return lhs.date < rhs.date }
-            return rhs.isAfter(season: lhs.season, episode: lhs.episode)
+        if !attempts[idx].episodes.contains(entry) {
+            attempts[idx].episodes.append(entry)
+            attempts[idx].episodes.sort(by: EpisodeEntry.fileOrder)
         }
+        // Logging it again undoes an earlier deletion of the same entry on another device.
+        attempts[idx].deletedEpisodes.removeAll { $0 == entry }
 
         if case let .seasonEpisode(currentSeason, currentEpisode)? = attempts[idx].progress,
            !entry.isAfter(season: currentSeason, episode: currentEpisode) {
@@ -104,7 +118,7 @@ extension Item {
         }
         attempts[idx].progressLogged = loggedAt
 
-        if let count = seasonEpisodeCounts[season], episode >= count,
+        if seasonEpisodeCounts[season] == episode,
            !attempts[idx].seasons.contains(where: { $0.season == season }) {
             try addSeasonFinish(season: season, on: .day(date))
             result.finishedSeason = season
@@ -114,18 +128,36 @@ extension Item {
     }
 
     /// Deletes one entry from the latest attempt. The position becomes the highest remaining entry,
-    /// or stays as it is when none are left.
+    /// or stays as it is when none are left. Deleting the season finale's entry also removes the season
+    /// finish it recorded (same day), so logging it again records the finish on the new date.
     public mutating func deleteEpisodeEntry(_ entry: EpisodeEntry) throws {
         guard let idx = attempts.indices.last else {
             throw AttemptError.noOpenAttempt
         }
-        attempts[idx].episodes.removeAll { $0 == entry }
+        guard let position = attempts[idx].episodes.firstIndex(of: entry) else { return }
+        attempts[idx].episodes.remove(at: position)
+        if !attempts[idx].deletedEpisodes.contains(entry) {
+            attempts[idx].deletedEpisodes.append(entry)
+            attempts[idx].deletedEpisodes.sort(by: EpisodeEntry.fileOrder)
+        }
+
+        if seasonEpisodeCounts[entry.season] == entry.episode {
+            attempts[idx].seasons.removeAll { $0.season == entry.season && $0.end == .day(entry.date) }
+        }
+
         let highest = attempts[idx].episodes.max { lhs, rhs in
             rhs.isAfter(season: lhs.season, episode: lhs.episode)
         }
         if let highest {
             attempts[idx].progress = .seasonEpisode(season: highest.season, episode: highest.episode)
         }
+    }
+}
+
+extension EpisodeEntry {
+    /// The order entries are written in: by date, then season and episode.
+    public static func fileOrder(_ lhs: EpisodeEntry, _ rhs: EpisodeEntry) -> Bool {
+        (lhs.date, lhs.season, lhs.episode) < (rhs.date, rhs.season, rhs.episode)
     }
 }
 

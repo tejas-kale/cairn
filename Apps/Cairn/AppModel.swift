@@ -1160,10 +1160,10 @@ final class AppModel {
     /// Adds a dated episode entry, starting the attempt first when the series is queued.
     func logEpisode(season: Int, episode: Int, on date: CalendarDate, for stored: StoredItem) {
         var result: EpisodeLogResult?
-        mutate(stored) { item in
+        let saved = mutate(stored) { item in
             result = try item.logEpisode(season: season, episode: episode, on: date)
         }
-        if result?.offersSeriesFinish == true {
+        if saved, result?.offersSeriesFinish == true {
             seriesFinishOffer = SeriesFinishOffer(itemID: stored.id, title: stored.item.title, date: date)
         }
     }
@@ -1402,8 +1402,10 @@ final class AppModel {
         }
     }
 
-    private func mutate(_ stored: StoredItem, transform: (inout Item) throws -> Void) {
-        guard let libraryStore = openLibraryStore() else { return }
+    /// Returns whether the item file was written.
+    @discardableResult
+    private func mutate(_ stored: StoredItem, transform: (inout Item) throws -> Void) -> Bool {
+        guard let libraryStore = openLibraryStore() else { return false }
         do {
             let updated = try libraryStore.mutateItem(stored, transform: transform)
             if let index = snapshot.items.firstIndex(where: { $0.id == updated.id }) {
@@ -1415,8 +1417,10 @@ final class AppModel {
             errorMessage = nil
             reconcileDeadlineReminders()
             refresh()
+            return true
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 

@@ -119,6 +119,12 @@ public enum FrontmatterCodec {
             }.joined(separator: ", ")
             parts.append("episodes: [\(encodedEpisodes)]")
         }
+        if !a.deletedEpisodes.isEmpty {
+            let encodedDeleted = a.deletedEpisodes.map { e in
+                "{season: \(e.season), episode: \(e.episode), date: \(e.date.isoString)}"
+            }.joined(separator: ", ")
+            parts.append("deleted_episodes: [\(encodedDeleted)]")
+        }
         parts.append("origin: \(a.origin.rawValue)")
         return "{\(parts.joined(separator: ", "))}"
     }
@@ -396,7 +402,8 @@ public enum FrontmatterCodec {
         let progress = try decodeProgress(node["progress"])
         let progressLogged = decodeProgressLogged(node["progress_logged"])
         let seasons = try decodeSeasons(node["seasons"])
-        let episodes = try decodeEpisodes(node["episodes"])
+        let episodes = try decodeEpisodes(node["episodes"], field: "episodes")
+        let deletedEpisodes = try decodeEpisodes(node["deleted_episodes"], field: "deleted_episodes")
 
         let origin: Origin
         if let origNode = node["origin"], origNode != .null {
@@ -418,6 +425,7 @@ public enum FrontmatterCodec {
             progressLogged: progressLogged,
             seasons: seasons,
             episodes: episodes,
+            deletedEpisodes: deletedEpisodes,
             origin: origin
         )
     }
@@ -474,17 +482,17 @@ public enum FrontmatterCodec {
         }
     }
 
-    private static func decodeEpisodes(_ node: YAMLSubset.Node?) throws -> [EpisodeEntry] {
+    private static func decodeEpisodes(_ node: YAMLSubset.Node?, field: String) throws -> [EpisodeEntry] {
         guard let node, node != .null else { return [] }
         guard let list = node.listItems else {
-            throw FrontmatterError.invalidValue(field: "episodes", value: "expected list")
+            throw FrontmatterError.invalidValue(field: field, value: "expected list")
         }
         return try list.map { entry in
             guard let season = entry["season"]?.stringValue.flatMap({ Int($0) }),
                   let episode = entry["episode"]?.stringValue.flatMap({ Int($0) }),
                   let dateRaw = entry["date"]?.stringValue,
                   let date = CalendarDate(isoString: dateRaw) else {
-                throw FrontmatterError.invalidValue(field: "episodes", value: "invalid entry")
+                throw FrontmatterError.invalidValue(field: field, value: "invalid entry")
             }
             return EpisodeEntry(season: season, episode: episode, date: date)
         }

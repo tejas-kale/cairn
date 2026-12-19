@@ -57,12 +57,17 @@ final class EpisodeLogTests: XCTestCase {
         XCTAssertEqual(item.openAttempt?.episodes.map(\.episode), [1, 4])
     }
 
-    func testLoggingTheSameEpisodeAgainReplacesItsDate() throws {
+    func testLoggingTheSameEpisodeAgainAddsASecondEntry() throws {
         var item = watching()
         try item.logEpisode(season: 1, episode: 3, on: dec18)
         try item.logEpisode(season: 1, episode: 3, on: dec19)
+        try item.logEpisode(season: 1, episode: 3, on: dec19)
 
-        XCTAssertEqual(item.openAttempt?.episodes, [EpisodeEntry(season: 1, episode: 3, date: dec19)])
+        XCTAssertEqual(item.openAttempt?.episodes, [
+            EpisodeEntry(season: 1, episode: 3, date: dec18),
+            EpisodeEntry(season: 1, episode: 3, date: dec19),
+        ])
+        XCTAssertEqual(item.watchedUpTo?.date, dec19)
     }
 
     func testEntriesAreListedNewestFirst() throws {
@@ -187,5 +192,79 @@ final class EpisodeLogTests: XCTestCase {
 
         var noCounts = watching(boundedRun: true)
         XCTAssertFalse(try noCounts.logEpisode(season: 1, episode: 9, on: dec18).offersSeriesFinish)
+    }
+
+    func testEpisodesBeyondAKnownSeasonCountAreRejected() {
+        var item = watching(boundedRun: true, counts: [1: 9])
+        XCTAssertThrowsError(try item.logEpisode(season: 1, episode: 10, on: dec18)) {
+            XCTAssertEqual($0 as? AttemptError, .episodeBeyondSeason(season: 1, count: 9))
+        }
+        XCTAssertEqual(item.openAttempt?.episodes, [])
+        // A season TMDB has no count for yet is accepted.
+        XCTAssertNoThrow(try item.logEpisode(season: 2, episode: 1, on: dec18))
+    }
+
+    func testDeletingTheFinaleEntryRemovesItsSeasonFinishSoRelogUsesTheNewDate() throws {
+        var item = watching(counts: [1: 9, 2: 10])
+        try item.logEpisode(season: 1, episode: 9, on: dec18)
+        try item.deleteEpisodeEntry(EpisodeEntry(season: 1, episode: 9, date: dec18))
+        XCTAssertEqual(item.openAttempt?.seasons, [])
+
+        let result = try item.logEpisode(season: 1, episode: 9, on: dec19)
+        XCTAssertEqual(result.finishedSeason, 1)
+        XCTAssertEqual(item.openAttempt?.seasons, [SeasonFinish(season: 1, end: .day(dec19))])
+    }
+
+    func testDeletingKeepsAHandRecordedSeasonFinishOnAnotherDay() throws {
+        var item = watching(counts: [1: 9])
+        try item.addSeasonFinish(season: 1, on: .day(dec18))
+        try item.logEpisode(season: 1, episode: 9, on: dec20)
+        try item.deleteEpisodeEntry(EpisodeEntry(season: 1, episode: 9, date: dec20))
+
+        XCTAssertEqual(item.openAttempt?.seasons, [SeasonFinish(season: 1, end: .day(dec18))])
+    }
+
+    func testDeletingRemembersTheEntryAndRelogClearsIt() throws {
+        var item = watching()
+        let entry = EpisodeEntry(season: 1, episode: 3, date: dec18)
+        try item.logEpisode(season: 1, episode: 3, on: dec18)
+        try item.deleteEpisodeEntry(entry)
+        XCTAssertEqual(item.openAttempt?.deletedEpisodes, [entry])
+
+        try item.logEpisode(season: 1, episode: 3, on: dec18)
+        XCTAssertEqual(item.openAttempt?.deletedEpisodes, [])
+    }
+
+    // MARK: - Next episode (+1 and the popover)
+
+    func testNextEpisodeStartsAtS1E1AndRollsOverAtAKnownSeasonEnd() throws {
+        var item = watching(counts: [1: 9, 2: 10])
+        XCTAssertTrue(item.nextEpisode() == (1, 1))
+
+        try item.logEpisode(season: 1, episode: 8, on: dec18)
+        XCTAssertTrue(item.nextEpisode() == (1, 9))
+
+        try item.logEpisode(season: 1, episode: 9, on: dec18)
+        XCTAssertTrue(item.nextEpisode() == (2, 1))
+
+        try item.logEpisode(season: 2, episode: 10, on: dec18)
+        XCTAssertTrue(item.nextEpisode() == (2, 11), "no season 3 known: stay in season 2")
+    }
+
+    func testNextEpisodeDoesNotOverflow() {
+        let item = watching(progress: .seasonEpisode(season: 1, episode: Int.max))
+        XCTAssertTrue(item.nextEpisode() == (1, Int.max))
+    }
+
+    func testPlusOneOnASeriesWithNoProgressLogsS1E1() throws {
+        let item = watching()
+        let position = try XCTUnwrap(item.progressPosition(pace: .default))
+        XCTAssertEqual(position.plusOneProgress, .seasonEpisode(season: 1, episode: 1))
+    }
+
+    func testPlusOneRollsOverToTheNextSeason() throws {
+        let item = watching(counts: [1: 9, 2: 10], progress: .seasonEpisode(season: 1, episode: 9))
+        let position = try XCTUnwrap(item.progressPosition(pace: .default))
+        XCTAssertEqual(position.plusOneProgress, .seasonEpisode(season: 2, episode: 1))
     }
 }

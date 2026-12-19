@@ -216,6 +216,9 @@ final class FrontmatterCodecTests: XCTestCase {
                     episodes: [
                         EpisodeEntry(season: 1, episode: 2, date: CalendarDate(year: 2026, month: 12, day: 17)),
                         EpisodeEntry(season: 1, episode: 3, date: CalendarDate(year: 2026, month: 12, day: 18)),
+                    ],
+                    deletedEpisodes: [
+                        EpisodeEntry(season: 1, episode: 4, date: CalendarDate(year: 2026, month: 12, day: 18)),
                     ]
                 ),
             ]
