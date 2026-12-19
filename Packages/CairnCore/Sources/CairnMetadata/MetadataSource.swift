@@ -14,6 +14,8 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
     public var matchSource: String
     public var needsLookup: Bool
     public var boundedRun: Bool?
+    /// Episodes in each season, for a TMDB series (issue #63).
+    public var seasonEpisodeCounts: [Int: Int]
     public var refreshed: CalendarDate?
 
     public init(
@@ -28,6 +30,7 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
         matchSource: String,
         needsLookup: Bool = false,
         boundedRun: Bool? = nil,
+        seasonEpisodeCounts: [Int: Int] = [:],
         refreshed: CalendarDate? = nil
     ) {
         self.type = type
@@ -41,6 +44,7 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
         self.matchSource = matchSource
         self.needsLookup = needsLookup
         self.boundedRun = boundedRun
+        self.seasonEpisodeCounts = seasonEpisodeCounts
         self.refreshed = refreshed
     }
 
@@ -69,6 +73,7 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
             length: length,
             ids: ids,
             boundedRun: boundedRun,
+            seasonEpisodeCounts: seasonEpisodeCounts,
             refreshed: resolvedRefreshed(defaultDate: added),
             added: added,
             reasonAdded: reasonAdded,
@@ -88,6 +93,9 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
         updated.length = length ?? existing.length
         updated.ids = existing.ids.merging(ids) { _, new in new }
         updated.boundedRun = boundedRun ?? existing.boundedRun
+        if !seasonEpisodeCounts.isEmpty {
+            updated.seasonEpisodeCounts = seasonEpisodeCounts
+        }
         updated.refreshed = resolvedRefreshed(defaultDate: .today()) ?? existing.refreshed
         updated.link = link ?? existing.link
         return updated

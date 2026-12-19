@@ -301,6 +301,10 @@ public struct Attempt: Hashable, Codable, Sendable {
     /// When progress was last logged on this attempt. Logging progress resets a behind alert (spec-v2 §3).
     public var progressLogged: Date?
     public var seasons: [SeasonFinish]
+    /// Dated episode entries for a series attempt (GLOSSARY.md: Episode entry).
+    public var episodes: [EpisodeEntry]
+    /// Entries deleted on this attempt, kept so an iCloud conflict merge does not bring them back.
+    public var deletedEpisodes: [EpisodeEntry]
     public var origin: Origin
 
     public init(
@@ -312,6 +316,8 @@ public struct Attempt: Hashable, Codable, Sendable {
         progress: AttemptProgress? = nil,
         progressLogged: Date? = nil,
         seasons: [SeasonFinish] = [],
+        episodes: [EpisodeEntry] = [],
+        deletedEpisodes: [EpisodeEntry] = [],
         origin: Origin = .cairn
     ) {
         self.start = start
@@ -322,6 +328,8 @@ public struct Attempt: Hashable, Codable, Sendable {
         self.progress = progress
         self.progressLogged = progressLogged
         self.seasons = seasons
+        self.episodes = episodes
+        self.deletedEpisodes = deletedEpisodes
         self.origin = origin
     }
 }
@@ -402,6 +410,8 @@ public enum AttemptError: Error, Equatable, LocalizedError, Sendable {
     case unsupportedProgressUnit(ItemType)
     case seasonFinishOnlyForSeries
     case invalidSeasonNumber
+    case invalidEpisodeNumber
+    case episodeBeyondSeason(season: Int, count: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -417,6 +427,10 @@ public enum AttemptError: Error, Equatable, LocalizedError, Sendable {
             "Season finishes can only be recorded for series."
         case .invalidSeasonNumber:
             "Season number must be at least 1."
+        case .invalidEpisodeNumber:
+            "Episode number must be at least 1."
+        case let .episodeBeyondSeason(season, count):
+            "Season \(season) has \(count) episodes."
         }
     }
 }
@@ -453,6 +467,8 @@ public struct Item: Hashable, Sendable {
     public var length: ItemLength?
     public var ids: [String: String]
     public var boundedRun: Bool?
+    /// Episodes in each season of a matched series, read from TMDB; empty for hand-entered series.
+    public var seasonEpisodeCounts: [Int: Int]
     public var refreshed: CalendarDate?
     public var added: CalendarDate
     public var reasonAdded: String?
@@ -474,6 +490,7 @@ public struct Item: Hashable, Sendable {
         length: ItemLength? = nil,
         ids: [String: String] = [:],
         boundedRun: Bool? = nil,
+        seasonEpisodeCounts: [Int: Int] = [:],
         refreshed: CalendarDate? = nil,
         added: CalendarDate = .today(),
         reasonAdded: String? = nil,
@@ -493,6 +510,7 @@ public struct Item: Hashable, Sendable {
         self.length = length
         self.ids = ids
         self.boundedRun = boundedRun
+        self.seasonEpisodeCounts = seasonEpisodeCounts
         self.refreshed = refreshed
         self.added = added
         self.reasonAdded = reasonAdded

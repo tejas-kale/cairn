@@ -105,7 +105,11 @@ One go at an item, from starting it to finishing or dropping it, with its start 
 _Avoid_: Read-through, viewing, session
 
 **Progress**:
-How far the current attempt has got, in the item's own unit: pages or percent, listening time, season and episode, episodes, or lessons. Films and albums have none.
+How far the current attempt has got, in the item's own unit: pages or percent, listening time, season and episode, episodes, or lessons. Films and albums have none. For a series it is the last episode finished, so "S1 E3" means episode 3 is watched, and it shows as "Watched up to S1 E3, 18 Dec".
+
+**Episode entry**:
+One finished episode of a series, stored on the attempt with its season, episode and the day it was watched. Logging an episode adds an entry and moves the position to the highest episode logged, comparing season first. Logging an earlier episode adds its entry and leaves the position where it is. Skipped episodes get no entries. Logging an episode again, such as a rewatch, adds a second entry. A wrong entry is deleted and logged again; the file keeps deleted entries so an iCloud conflict does not bring them back. Logging a season's last episode, when TMDB gave the season's episode count, also records that season's finish.
+_Avoid_: Watch, episode log, view
 
 **Completion**:
 A finished attempt, or the finishing of one season of a series, with a date and how precise that date is. An item can have several completions.

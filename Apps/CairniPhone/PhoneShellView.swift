@@ -40,6 +40,19 @@ struct PhoneShellView: View {
             }
         }
         .animation(.snappy, value: model.toast)
+        .alert(
+            "Finish the series?",
+            isPresented: Binding(
+                get: { model.seriesFinishOffer != nil },
+                set: { if !$0 { model.seriesFinishOffer = nil } }
+            ),
+            presenting: model.seriesFinishOffer
+        ) { _ in
+            Button("Finish") { model.confirmSeriesFinish() }
+            Button("Not Yet", role: .cancel) { model.seriesFinishOffer = nil }
+        } message: { offer in
+            Text("That was the last episode of \(offer.title). Finishing ends this attempt on \(offer.date.shortDisplay).")
+        }
     }
 }
 

@@ -70,6 +70,8 @@ final class AppModel {
     private(set) var clippings: PieceFolderSource!
     private(set) var deepwell: PieceFolderSource!
     private(set) var errorMessage: String?
+    /// Set after the final episode of a bounded run is logged; the main window asks "Finish the series?".
+    var seriesFinishOffer: SeriesFinishOffer?
     var selectedSection: SidebarSection = .queue
     var queuePath: [UUID] = []
     var nowPath: [UUID] = []
@@ -1144,10 +1146,40 @@ final class AppModel {
         }
     }
 
+    /// A series position is logged as an episode entry dated today (+1 in the menu bar, the Now list).
     func logProgress(_ progress: AttemptProgress, for stored: StoredItem) {
+        if stored.item.type == .series, case let .seasonEpisode(season, episode) = progress {
+            logEpisode(season: season, episode: episode, on: .today(), for: stored)
+            return
+        }
         mutate(stored) { item in
             try item.logProgress(progress)
         }
+    }
+
+    /// Adds a dated episode entry, starting the attempt first when the series is queued.
+    func logEpisode(season: Int, episode: Int, on date: CalendarDate, for stored: StoredItem) {
+        var result: EpisodeLogResult?
+        let saved = mutate(stored) { item in
+            result = try item.logEpisode(season: season, episode: episode, on: date)
+        }
+        if saved, result?.offersSeriesFinish == true {
+            seriesFinishOffer = SeriesFinishOffer(itemID: stored.id, title: stored.item.title, date: date)
+        }
+    }
+
+    func deleteEpisodeEntry(_ entry: EpisodeEntry, for stored: StoredItem) {
+        mutate(stored) { item in
+            try item.deleteEpisodeEntry(entry)
+        }
+    }
+
+    /// "Finish the series?" › Finish: ends the attempt on the final episode's date.
+    func confirmSeriesFinish() {
+        guard let offer = seriesFinishOffer else { return }
+        seriesFinishOffer = nil
+        guard let stored = item(for: offer.itemID) else { return }
+        finishAttempt(for: stored, on: offer.date)
     }
 
     func addSeasonFinish(season: Int, on date: CalendarDate = .today(), for stored: StoredItem) {
@@ -1370,8 +1402,10 @@ final class AppModel {
         }
     }
 
-    private func mutate(_ stored: StoredItem, transform: (inout Item) throws -> Void) {
-        guard let libraryStore = openLibraryStore() else { return }
+    /// Returns whether the item file was written.
+    @discardableResult
+    private func mutate(_ stored: StoredItem, transform: (inout Item) throws -> Void) -> Bool {
+        guard let libraryStore = openLibraryStore() else { return false }
         do {
             let updated = try libraryStore.mutateItem(stored, transform: transform)
             if let index = snapshot.items.firstIndex(where: { $0.id == updated.id }) {
@@ -1383,8 +1417,10 @@ final class AppModel {
             errorMessage = nil
             reconcileDeadlineReminders()
             refresh()
+            return true
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 

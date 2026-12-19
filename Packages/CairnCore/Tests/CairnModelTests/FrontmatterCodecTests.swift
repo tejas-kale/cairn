@@ -200,4 +200,49 @@ final class FrontmatterCodecTests: XCTestCase {
             XCTAssertEqual(error as? FrontmatterError, .invalidValue(field: "type", value: "magazine"))
         }
     }
+
+    func testEpisodeEntriesAndSeasonCountsRoundTrip() throws {
+        let item = Item(
+            id: UUID(uuidString: "7f3c1234-5678-49ab-cdef-0123456789ab")!,
+            type: .series,
+            title: "Severance",
+            boundedRun: true,
+            seasonEpisodeCounts: [1: 9, 2: 10],
+            added: CalendarDate(year: 2026, month: 12, day: 1),
+            attempts: [
+                Attempt(
+                    start: .day(CalendarDate(year: 2026, month: 12, day: 1)),
+                    progress: .seasonEpisode(season: 1, episode: 3),
+                    episodes: [
+                        EpisodeEntry(season: 1, episode: 2, date: CalendarDate(year: 2026, month: 12, day: 17)),
+                        EpisodeEntry(season: 1, episode: 3, date: CalendarDate(year: 2026, month: 12, day: 18)),
+                    ],
+                    deletedEpisodes: [
+                        EpisodeEntry(season: 1, episode: 4, date: CalendarDate(year: 2026, month: 12, day: 18)),
+                    ]
+                ),
+            ]
+        )
+        let encoded = FrontmatterCodec.encode(ItemDocument(item: item))
+        XCTAssertTrue(encoded.contains("season_episodes: {1: 9, 2: 10}"), encoded)
+        XCTAssertTrue(encoded.contains("episodes: [{season: 1, episode: 2, date: 2026-12-17}, {season: 1, episode: 3, date: 2026-12-18}]"), encoded)
+        XCTAssertEqual(try FrontmatterCodec.decode(encoded).item, item)
+    }
+
+    func testItemsWithoutEpisodeEntriesOrSeasonCountsStillLoad() throws {
+        let raw = """
+        ---
+        id: 7f3c1234-5678-49ab-cdef-0123456789ab
+        type: series
+        title: Severance
+        added: 2026-12-01
+        attempts:
+          - {start: 2026-12-01, start_precision: day, progress: {season: 1, episode: 3}, origin: cairn}
+        ---
+        """
+        let item = try FrontmatterCodec.decode(raw).item
+        XCTAssertEqual(item.seasonEpisodeCounts, [:])
+        XCTAssertEqual(item.attempts[0].episodes, [])
+        XCTAssertEqual(item.attempts[0].progress, .seasonEpisode(season: 1, episode: 3))
+    }
 }

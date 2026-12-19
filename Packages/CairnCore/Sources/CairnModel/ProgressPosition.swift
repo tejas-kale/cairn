@@ -22,6 +22,8 @@ public struct ProgressPosition: Hashable, Sendable {
     public var plusOne: Int
     /// The Log Progress sheet's quick buttons: +10 and +a day for books, +1 for others.
     public var quickAmounts: [Int]
+    /// For a series, the next episode to log, which rolls over to the next season (issue #63).
+    public var nextEpisode: AttemptProgress? = nil
 
     /// The progress to log at `position`, kept between 0 and the total.
     public func progress(at position: Int) -> AttemptProgress {
@@ -41,7 +43,9 @@ public struct ProgressPosition: Hashable, Sendable {
 
     /// The progress after +1.
     public var plusOneProgress: AttemptProgress {
-        progress(at: value + plusOne)
+        if let nextEpisode { return nextEpisode }
+        let (next, overflow) = value.addingReportingOverflow(plusOne)
+        return progress(at: overflow ? value : next)
     }
 }
 
@@ -95,17 +99,26 @@ extension Item {
                 )
             }
 
-        case .series, .podcast:
-            if case let .seasonEpisode(season, episode) = progress {
-                return ProgressPosition(
-                    unit: .seasonEpisode(season: season),
-                    label: "Season \(season) episode",
-                    value: episode,
-                    total: nil,
-                    plusOne: 1,
-                    quickAmounts: [1]
-                )
+        case .series:
+            // The last episode finished; before any is logged, season 1 episode 0, so +1 logs S1 E1.
+            var season = 1
+            var episode = 0
+            if case let .seasonEpisode(s, e) = progress {
+                season = s
+                episode = e
             }
+            let next = nextEpisode()
+            return ProgressPosition(
+                unit: .seasonEpisode(season: season),
+                label: "Season \(season) episode",
+                value: episode,
+                total: seasonEpisodeCounts[season],
+                plusOne: 1,
+                quickAmounts: [1],
+                nextEpisode: .seasonEpisode(season: next.season, episode: next.episode)
+            )
+
+        case .podcast:
             let count: Int
             if case .episodes(let episodes) = progress { count = episodes } else { count = 0 }
             return ProgressPosition(

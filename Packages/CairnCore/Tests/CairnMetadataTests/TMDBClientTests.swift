@@ -149,6 +149,12 @@ final class TMDBClientTests: XCTestCase {
           "first_air_date": "2011-04-17",
           "number_of_episodes": 73,
           "number_of_seasons": 8,
+          "seasons": [
+            { "season_number": 0, "episode_count": 14 },
+            { "season_number": 1, "episode_count": 10 },
+            { "season_number": 8, "episode_count": 6 },
+            { "season_number": 9, "episode_count": 0 }
+          ],
           "in_production": false,
           "status": "Ended",
           "poster_path": "/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg",
@@ -206,6 +212,8 @@ final class TMDBClientTests: XCTestCase {
         XCTAssertEqual(ended.year, 2011)
         XCTAssertEqual(ended.length, ItemLength(value: 73, unit: .episodes))
         XCTAssertEqual(ended.boundedRun, true)
+        // Specials (season 0) and seasons with no episodes yet are left out.
+        XCTAssertEqual(ended.seasonEpisodeCounts, [1: 10, 8: 6])
         XCTAssertEqual(ended.ids, ["tmdb": "1399", "imdb": "tt0944947"])
         XCTAssertEqual(ended.link, URL(string: "https://www.themoviedb.org/tv/1399"))
         XCTAssertEqual(ended.refreshed, fixedToday)
@@ -412,10 +420,12 @@ final class TMDBClientTests: XCTestCase {
             matchSource: "tmdb",
             needsLookup: false,
             boundedRun: true,
+            seasonEpisodeCounts: [1: 10, 2: 10],
             refreshed: newRefreshed
         )
 
         let updated = fresh.applyingMatch(to: existing)
+        XCTAssertEqual(updated.seasonEpisodeCounts, [1: 10, 2: 10])
         XCTAssertEqual(updated.id, fixedID)
         XCTAssertEqual(updated.title, "Game of Thrones")
         XCTAssertEqual(updated.creator, "David Benioff, D. B. Weiss")

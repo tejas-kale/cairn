@@ -255,3 +255,71 @@ struct SeasonFinishPopover: View {
         .frame(width: 260)
     }
 }
+
+/// Log Progress for a series: one finished episode with the day it was watched (issue #63).
+struct EpisodeLogPopover: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let onSave: (Int, Int, CalendarDate) -> Void
+
+    @State private var seasonText: String
+    @State private var episodeText: String
+    @State private var chosenDate = Date()
+
+    init(item: Item, onSave: @escaping (Int, Int, CalendarDate) -> Void) {
+        self.onSave = onSave
+        let next = item.nextEpisode()
+        _seasonText = State(initialValue: String(next.season))
+        _episodeText = State(initialValue: String(next.episode))
+    }
+
+    private var parsed: (season: Int, episode: Int)? {
+        guard let s = Int(seasonText.trimmingCharacters(in: .whitespacesAndNewlines)), s >= 1,
+              let e = Int(episodeText.trimmingCharacters(in: .whitespacesAndNewlines)), e >= 1 else {
+            return nil
+        }
+        return (s, e)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Log episode")
+                .font(.headline)
+
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Season")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("Season", text: $seasonText)
+                        .textFieldStyle(.roundedBorder)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Episode")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("Episode", text: $episodeText)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
+
+            DatePicker("Watched on", selection: $chosenDate, displayedComponents: .date)
+                .datePickerStyle(.compact)
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Save") {
+                    if let parsed {
+                        onSave(parsed.season, parsed.episode, CalendarDate(date: chosenDate))
+                        dismiss()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(parsed == nil)
+            }
+        }
+        .padding(14)
+        .frame(width: 260)
+    }
+}

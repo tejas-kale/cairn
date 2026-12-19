@@ -114,4 +114,66 @@ final class ItemMergerTests: XCTestCase {
         XCTAssertEqual(merged.openAttempt?.progress, .page(340))
         XCTAssertEqual(merged.lastProgressLogged, later)
     }
+
+    func testEpisodeEntriesFromBothDevicesAreKept() {
+        let dec18 = CalendarDate(year: 2026, month: 12, day: 18)
+        let dec19 = CalendarDate(year: 2026, month: 12, day: 19)
+        func series(_ entries: [EpisodeEntry], counts: [Int: Int] = [:]) -> ItemDocument {
+            let last = entries.last!
+            let item = Item(
+                id: itemID,
+                type: .series,
+                title: "Severance",
+                seasonEpisodeCounts: counts,
+                added: CalendarDate(year: 2026, month: 11, day: 1),
+                attempts: [Attempt(
+                    start: .day(CalendarDate(year: 2026, month: 12, day: 1)),
+                    progress: .seasonEpisode(season: last.season, episode: last.episode),
+                    episodes: entries
+                )]
+            )
+            return ItemDocument(item: item, body: "")
+        }
+        let mac = ItemVersion(document: series([
+            EpisodeEntry(season: 1, episode: 1, date: dec18),
+            EpisodeEntry(season: 1, episode: 2, date: dec18),
+        ], counts: [1: 9]), modificationDate: earlier)
+        let phone = ItemVersion(document: series([
+            EpisodeEntry(season: 1, episode: 1, date: dec18),
+            EpisodeEntry(season: 1, episode: 3, date: dec19),
+        ]), modificationDate: later)
+
+        let merged = ItemMerger.merge([mac, phone]).item
+
+        XCTAssertEqual(merged.openAttempt?.episodes.map(\.episode), [1, 2, 3])
+        XCTAssertEqual(merged.openAttempt?.progress, .seasonEpisode(season: 1, episode: 3))
+        XCTAssertEqual(merged.seasonEpisodeCounts, [1: 9])
+    }
+
+    func testAnEntryDeletedOnOneDeviceStaysDeletedAfterAnUnrelatedEditOnTheOther() throws {
+        let dec18 = CalendarDate(year: 2026, month: 12, day: 18)
+        var base = Item(
+            id: itemID,
+            type: .series,
+            title: "Severance",
+            added: CalendarDate(year: 2026, month: 11, day: 1),
+            attempts: [Attempt(start: .day(CalendarDate(year: 2026, month: 12, day: 1)))]
+        )
+        try base.logEpisode(season: 1, episode: 2, on: dec18)
+        try base.logEpisode(season: 1, episode: 3, on: dec18)
+
+        var mac = base
+        try mac.deleteEpisodeEntry(EpisodeEntry(season: 1, episode: 3, date: dec18))
+        var phone = base
+        phone.tags = ["drama"]
+
+        let merged = ItemMerger.merge([
+            ItemVersion(document: ItemDocument(item: mac), modificationDate: earlier),
+            ItemVersion(document: ItemDocument(item: phone), modificationDate: later),
+        ]).item
+
+        XCTAssertEqual(merged.openAttempt?.episodes, [EpisodeEntry(season: 1, episode: 2, date: dec18)])
+        XCTAssertEqual(merged.openAttempt?.progress, .seasonEpisode(season: 1, episode: 2))
+        XCTAssertEqual(merged.tags, ["drama"])
+    }
 }
