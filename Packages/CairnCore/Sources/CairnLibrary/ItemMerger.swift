@@ -37,6 +37,7 @@ public enum ItemMerger {
         merged.year = newer.year ?? older.year
         merged.length = newer.length ?? older.length
         merged.boundedRun = newer.boundedRun ?? older.boundedRun
+        merged.seasonEpisodeCounts = newer.seasonEpisodeCounts.isEmpty ? older.seasonEpisodeCounts : newer.seasonEpisodeCounts
         merged.refreshed = newer.refreshed ?? older.refreshed
         merged.reasonAdded = newer.reasonAdded ?? older.reasonAdded
         merged.link = newer.link ?? older.link
@@ -74,6 +75,10 @@ public enum ItemMerger {
         let seasons = Set(newer.seasons.map(\.season))
         merged.seasons = (newer.seasons + older.seasons.filter { !seasons.contains($0.season) })
             .sorted { $0.season < $1.season }
+        // Episode entries from both sides; for the same episode the newer side's date wins.
+        let newerEpisodes = Set(newer.episodes.map { [$0.season, $0.episode] })
+        merged.episodes = (newer.episodes + older.episodes.filter { !newerEpisodes.contains([$0.season, $0.episode]) })
+            .sorted { ($0.date, $0.season, $0.episode) < ($1.date, $1.season, $1.episode) }
         return merged
     }
 

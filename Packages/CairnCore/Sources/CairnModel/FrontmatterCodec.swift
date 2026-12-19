@@ -11,7 +11,7 @@ public enum FrontmatterError: Error, Equatable {
 /// Preserves unknown front-matter keys (including multi-line YAML entries) and the exact Markdown body.
 public enum FrontmatterCodec {
     private static let knownKeys: Set<String> = [
-        "id", "type", "title", "creator", "year", "length", "ids", "bounded_run",
+        "id", "type", "title", "creator", "year", "length", "ids", "bounded_run", "season_episodes",
         "refreshed", "added", "reason_added", "tags", "link", "queued",
         "deadline", "rating", "attempts",
     ]
@@ -41,6 +41,10 @@ public enum FrontmatterCodec {
         }
         if let bounded = i.boundedRun {
             lines.append("bounded_run: \(bounded ? "true" : "false")")
+        }
+        if !i.seasonEpisodeCounts.isEmpty {
+            let pairs = i.seasonEpisodeCounts.keys.sorted().map { "\($0): \(i.seasonEpisodeCounts[$0] ?? 0)" }
+            lines.append("season_episodes: {\(pairs.joined(separator: ", "))}")
         }
         if let refreshed = i.refreshed {
             lines.append("refreshed: \(refreshed.isoString)")
@@ -108,6 +112,12 @@ public enum FrontmatterCodec {
                 "{season: \(s.season), end: \(s.end.rawString ?? "null"), end_precision: \(s.end.precision.rawValue)}"
             }.joined(separator: ", ")
             parts.append("seasons: [\(encodedSeasons)]")
+        }
+        if !a.episodes.isEmpty {
+            let encodedEpisodes = a.episodes.map { e in
+                "{season: \(e.season), episode: \(e.episode), date: \(e.date.isoString)}"
+            }.joined(separator: ", ")
+            parts.append("episodes: [\(encodedEpisodes)]")
         }
         parts.append("origin: \(a.origin.rawValue)")
         return "{\(parts.joined(separator: ", "))}"
@@ -187,6 +197,7 @@ public enum FrontmatterCodec {
         let length = try decodeLength(parsed["length"])
         let ids = try decodeIDs(parsed["ids"])
         let boundedRun = try decodeBool(parsed["bounded_run"], field: "bounded_run")
+        let seasonEpisodeCounts = try decodeSeasonEpisodeCounts(parsed["season_episodes"])
         let reasonAdded = scalar("reason_added").flatMap { $0.isEmpty ? nil : $0 }
         let tags = try decodeTags(parsed["tags"])
         let link: URL? = scalar("link").flatMap { $0.isEmpty ? nil : URL(string: $0) }
@@ -204,6 +215,7 @@ public enum FrontmatterCodec {
             length: length,
             ids: ids,
             boundedRun: boundedRun,
+            seasonEpisodeCounts: seasonEpisodeCounts,
             refreshed: refreshed,
             added: added,
             reasonAdded: reasonAdded,
@@ -278,6 +290,21 @@ public enum FrontmatterCodec {
             throw FrontmatterError.invalidValue(field: "length", value: "invalid")
         }
         return ItemLength(value: val, unit: unit)
+    }
+
+    private static func decodeSeasonEpisodeCounts(_ node: YAMLSubset.Node?) throws -> [Int: Int] {
+        guard let node, node != .null else { return [:] }
+        guard let entries = node.mapEntries else {
+            throw FrontmatterError.invalidValue(field: "season_episodes", value: "expected map")
+        }
+        var out: [Int: Int] = [:]
+        for (key, value) in entries {
+            guard let season = Int(key), let count = value.stringValue.flatMap({ Int($0) }) else {
+                throw FrontmatterError.invalidValue(field: "season_episodes", value: key)
+            }
+            out[season] = count
+        }
+        return out
     }
 
     private static func decodeIDs(_ node: YAMLSubset.Node?) throws -> [String: String] {
@@ -369,6 +396,7 @@ public enum FrontmatterCodec {
         let progress = try decodeProgress(node["progress"])
         let progressLogged = decodeProgressLogged(node["progress_logged"])
         let seasons = try decodeSeasons(node["seasons"])
+        let episodes = try decodeEpisodes(node["episodes"])
 
         let origin: Origin
         if let origNode = node["origin"], origNode != .null {
@@ -389,6 +417,7 @@ public enum FrontmatterCodec {
             progress: progress,
             progressLogged: progressLogged,
             seasons: seasons,
+            episodes: episodes,
             origin: origin
         )
     }
@@ -442,6 +471,22 @@ public enum FrontmatterCodec {
                 throw FrontmatterError.invalidValue(field: "seasons", value: endRaw ?? "")
             }
             return SeasonFinish(season: season, end: end)
+        }
+    }
+
+    private static func decodeEpisodes(_ node: YAMLSubset.Node?) throws -> [EpisodeEntry] {
+        guard let node, node != .null else { return [] }
+        guard let list = node.listItems else {
+            throw FrontmatterError.invalidValue(field: "episodes", value: "expected list")
+        }
+        return try list.map { entry in
+            guard let season = entry["season"]?.stringValue.flatMap({ Int($0) }),
+                  let episode = entry["episode"]?.stringValue.flatMap({ Int($0) }),
+                  let dateRaw = entry["date"]?.stringValue,
+                  let date = CalendarDate(isoString: dateRaw) else {
+                throw FrontmatterError.invalidValue(field: "episodes", value: "invalid entry")
+            }
+            return EpisodeEntry(season: season, episode: episode, date: date)
         }
     }
 }

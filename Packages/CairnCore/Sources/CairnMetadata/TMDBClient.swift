@@ -279,12 +279,17 @@ public struct TMDBClient: MetadataSource, Sendable {
         struct Creator: Decodable {
             let name: String?
         }
+        struct Season: Decodable {
+            let season_number: Int?
+            let episode_count: Int?
+        }
         let id: Int
         let name: String?
         let original_name: String?
         let first_air_date: String?
         let number_of_episodes: Int?
         let number_of_seasons: Int?
+        let seasons: [Season]?
         let in_production: Bool?
         let status: String?
         let poster_path: String?
@@ -378,8 +383,20 @@ public struct TMDBClient: MetadataSource, Sendable {
             matchSource: id,
             needsLookup: false,
             boundedRun: boundedRun,
+            seasonEpisodeCounts: Self.seasonEpisodeCounts(from: tv.seasons),
             refreshed: today()
         )
+    }
+
+    /// Episodes per numbered season; specials (season 0) and seasons with no episodes yet are skipped.
+    private static func seasonEpisodeCounts(from seasons: [TVDetailResponse.Season]?) -> [Int: Int] {
+        var counts: [Int: Int] = [:]
+        for season in seasons ?? [] {
+            guard let number = season.season_number, number >= 1,
+                  let count = season.episode_count, count >= 1 else { continue }
+            counts[number] = count
+        }
+        return counts
     }
 
     private func deduplicatedNames(_ names: [String]) -> [String] {
