@@ -28,6 +28,8 @@ final class PhoneLibraryModel {
     private(set) var availability: LibraryAvailability?
     private(set) var snapshot = LibrarySnapshot(items: [], queueOrder: [], config: .default)
     private(set) var errorMessage: String?
+    /// Set after the final episode of a bounded run is logged; the shell asks "Finish the series?".
+    var seriesFinishOffer: SeriesFinishOffer?
 
     private let folderStore: LibraryFolderStore
     private var libraryStore: LibraryStore?
@@ -84,8 +86,26 @@ final class PhoneLibraryModel {
 
     // MARK: - Editing items
 
+    /// A series position is logged as an episode entry dated today, so +1 adds one entry.
     func logProgress(_ progress: AttemptProgress, for id: UUID) {
-        mutate(id) { try $0.logProgress(progress) }
+        guard let stored = item(for: id), stored.item.type == .series,
+              case let .seasonEpisode(season, episode) = progress else {
+            mutate(id) { try $0.logProgress(progress) }
+            return
+        }
+        let today = CalendarDate.today()
+        var result: EpisodeLogResult?
+        mutate(id) { result = try $0.logEpisode(season: season, episode: episode, on: today) }
+        if result?.offersSeriesFinish == true {
+            seriesFinishOffer = SeriesFinishOffer(itemID: id, title: stored.item.title, date: today)
+        }
+    }
+
+    /// "Finish the series?" › Finish: ends the attempt on the final episode's date.
+    func confirmSeriesFinish() {
+        guard let offer = seriesFinishOffer else { return }
+        seriesFinishOffer = nil
+        finish(offer.itemID, on: offer.date)
     }
 
     /// +1: one day's pace for books, one episode or one lesson.

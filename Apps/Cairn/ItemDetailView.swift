@@ -137,6 +137,11 @@ struct ItemDetailView: View {
                         Label("Start", systemImage: "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
+
+                    if item.type == .series, item.canLogEpisode {
+                        // A queued series: logging an episode starts the attempt on the entry's date.
+                        logEpisodeButton(item: item, stored: stored)
+                    }
                 }
             }
 
@@ -174,7 +179,10 @@ struct ItemDetailView: View {
                                 .background(.quaternary, in: Capsule())
                         }
 
-                        if let progress = openAttempt.progress {
+                        if item.type == .series, case let .seasonEpisode(season, episode)? = openAttempt.progress {
+                            Text(watchedUpToText(season: season, episode: episode, entry: item.watchedUpTo))
+                                .font(.callout.weight(.medium))
+                        } else if let progress = openAttempt.progress {
                             Text(progress.displayString)
                                 .font(.callout.weight(.medium))
                         } else if item.type.supportsProgress {
@@ -201,7 +209,9 @@ struct ItemDetailView: View {
                             .buttonStyle(.bordered)
                         }
 
-                        if item.type.supportsProgress {
+                        if item.type == .series {
+                            logEpisodeButton(item: item, stored: stored)
+                        } else if item.type.supportsProgress {
                             Button {
                                 showingProgressPopover = true
                             } label: {
@@ -266,6 +276,10 @@ struct ItemDetailView: View {
                         }
                     }
 
+                    if item.type == .series, !item.currentEpisodeEntries.isEmpty {
+                        episodeEntriesList(item: item, stored: stored)
+                    }
+
                     if !item.canFinish {
                         Label(
                             "Ongoing \(item.type == .series ? "series" : "podcasts") cannot be finished — only dropped. Enable Bounded run below if this work has a known end.",
@@ -281,6 +295,53 @@ struct ItemDetailView: View {
                 }
                 .padding(12)
                 .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    private func logEpisodeButton(item: Item, stored: StoredItem) -> some View {
+        Button {
+            showingProgressPopover = true
+        } label: {
+            Label("Log Progress", systemImage: "chart.line.uptrend.xyaxis")
+        }
+        .buttonStyle(.bordered)
+        .popover(isPresented: $showingProgressPopover) {
+            EpisodeLogPopover(item: item) { season, episode, date in
+                model.logEpisode(season: season, episode: episode, on: date, for: stored)
+            }
+        }
+    }
+
+    private func watchedUpToText(season: Int, episode: Int, entry: EpisodeEntry?) -> String {
+        let position = "Watched up to S\(season) E\(episode)"
+        guard let entry else { return position }
+        return "\(position), \(entry.date.shortDisplay)"
+    }
+
+    /// The current attempt's episode entries, newest first, each with a delete action.
+    private func episodeEntriesList(item: Item, stored: StoredItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Episodes")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ForEach(item.currentEpisodeEntries, id: \.self) { entry in
+                HStack(spacing: 8) {
+                    Text("S\(entry.season) E\(entry.episode)")
+                        .font(.callout.monospacedDigit())
+                        .frame(width: 64, alignment: .leading)
+                    Text(entry.date.shortDisplay)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(role: .destructive) {
+                        model.deleteEpisodeEntry(entry, for: stored)
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Delete this entry")
+                }
             }
         }
     }

@@ -128,3 +128,27 @@ extension Item {
         }
     }
 }
+
+/// A pending "Finish the series?" question after the final episode of a bounded run was logged.
+public struct SeriesFinishOffer: Identifiable, Hashable, Sendable {
+    public var itemID: UUID
+    public var title: String
+    /// The final episode's date, used as the attempt's end when the user confirms.
+    public var date: CalendarDate
+
+    public var id: UUID { itemID }
+
+    public init(itemID: UUID, title: String, date: CalendarDate) {
+        self.itemID = itemID
+        self.title = title
+        self.date = date
+    }
+}
+
+extension CalendarDate {
+    /// Day and short month in the user's locale, such as "18 Dec".
+    public var shortDisplay: String {
+        guard let date = date() else { return isoString }
+        return date.formatted(.dateTime.day().month(.abbreviated))
+    }
+}

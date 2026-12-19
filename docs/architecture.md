@@ -42,7 +42,7 @@ Library root (`iCloud Drive › Cairn`, iCloud container `iCloud.com.tejaskale.c
 - Subfolders: `Books/`, `Films/`, `Series/`, `Albums/`, `Podcasts/`, `Courses/`, `Imports/`.
 - Item file name: `Title (Year).md` (or `Title.md` if year nil; clash adds creator: `Title (Year, Creator).md`; fallback numeric suffix if still clashing). **Never renamed after creation.**
 - Item front matter:
-  `id`, `type`, `title`, `creator`, `year`, `length`, `ids`, `bounded_run` (for series/podcast when set), `refreshed` (ONLY on items with TMDB-derived fields), `added`, `reason_added`, `tags`, `link`, `queued`, `deadline` (`{date, note}`), `rating` (`{value, scale, origin}`), `attempts` (`[{start, start_precision, end, end_precision, outcome, paused, format, progress, seasons, origin}]`).
+  `id`, `type`, `title`, `creator`, `year`, `length`, `ids`, `bounded_run` (for series/podcast when set), `season_episodes` (`{season: episode count}`, for TMDB series), `refreshed` (ONLY on items with TMDB-derived fields), `added`, `reason_added`, `tags`, `link`, `queued`, `deadline` (`{date, note}`), `rating` (`{value, scale, origin}`), `attempts` (`[{start, start_precision, end, end_precision, outcome, paused, format, progress, seasons, episodes, origin}]`, where `episodes` is `[{season, episode, date}]` for series).
 - Unknown frontmatter keys and the Markdown body are preserved verbatim across every Cairn write.
 
 ## Status Derivation Table (Spec §3, never stored)

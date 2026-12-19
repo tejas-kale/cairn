@@ -43,7 +43,7 @@ Source: [What counts as one item](https://github.com/tejas-kale/cairn/issues/8).
 - `progress` in the type's unit
 - `origin`: `cairn`, `goodreads` or `imdb`
 
-A series attempt can also record season finishes in `seasons: [{season, end, end_precision}]`.
+A series attempt can also record season finishes in `seasons: [{season, end, end_precision}]` and dated episode entries in `episodes: [{season, episode, date}]` (issue #63). A TMDB series stores each season's episode count in `season_episodes: {1: 10, 2: 8}`.
 
 **Completions** are the finished attempts, plus each season finish of a series. Each has a date and a date precision. The look-back is built from completions.
 
