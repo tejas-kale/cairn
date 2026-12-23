@@ -96,23 +96,24 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             guard let data = try await getOptionalData(from: url) else { return nil }
             workOLID = try decode(EditionDoc.self, from: data).works?.compactMap { Self.extractOLID(from: $0.key) }.first
         }
-        guard let workOLID, var work = try await fetchWorkDoc(olid: workOLID) else { return nil }
-        // A work merged into another answers 200 with only the new location.
-        if let target = Self.extractOLID(from: work.location), let merged = try await fetchWorkDoc(olid: target) {
-            work = merged
-        }
+        guard let workOLID, let (_, work) = try await fetchWorkDoc(olid: workOLID) else { return nil }
         return MetadataDetails(
             summary: MetadataText.summary(work.description?.value),
             genres: MetadataText.genres(fromOpenLibrarySubjects: work.subjects ?? [])
         )
     }
 
-    private func fetchWorkDoc(olid: String) async throws -> WorkDoc? {
+    /// Reads a work and the ID it is filed under. A work merged into another answers 200 with only its new location.
+    private func fetchWorkDoc(olid: String, followingMerge: Bool = true) async throws -> (olid: String, work: WorkDoc)? {
         guard let url = URL(string: "https://openlibrary.org/works/\(olid).json") else {
             throw MetadataError.invalidURL(olid)
         }
         guard let data = try await getOptionalData(from: url) else { return nil }
-        return try decode(WorkDoc.self, from: data)
+        let work = try decode(WorkDoc.self, from: data)
+        if followingMerge, let target = Self.extractOLID(from: work.location) {
+            return try await fetchWorkDoc(olid: target, followingMerge: false)
+        }
+        return (olid, work)
     }
 
     // MARK: - ISBN Detection
@@ -321,15 +322,9 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         )
     }
 
-    private func fetchWork(olid: String) async throws -> MatchCandidate? {
-        guard let url = URL(string: "https://openlibrary.org/works/\(olid).json") else {
-            throw MetadataError.invalidURL(olid)
-        }
-        guard let data = try await getOptionalData(from: url) else {
-            return nil
-        }
-        let work = try decode(WorkDoc.self, from: data)
-        guard let title = work.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+    private func fetchWork(olid requestedOLID: String) async throws -> MatchCandidate? {
+        guard let (olid, work) = try await fetchWorkDoc(olid: requestedOLID),
+              let title = work.title?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty else {
             return nil
         }

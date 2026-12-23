@@ -68,6 +68,7 @@ private final class RSSFeedParserDelegate: NSObject, XMLParserDelegate {
     private var channelDescription: String?
     private var itunesSummary: String?
     private var categories: [String] = []
+    private var plainCategories: [String] = []
 
     private var isDirectlyInChannel: Bool {
         elementStack.count >= 2 && elementStack[elementStack.count - 2] == "channel"
@@ -139,6 +140,8 @@ private final class RSSFeedParserDelegate: NSObject, XMLParserDelegate {
                     if channelTitle == nil { channelTitle = trimmed }
                 case "link":
                     if channelLink == nil { channelLink = trimmed }
+                case "category":
+                    plainCategories.append(trimmed)
                 case "description":
                     if channelDescription == nil { channelDescription = trimmed }
                 case "itunes:summary":
@@ -194,7 +197,7 @@ private final class RSSFeedParserDelegate: NSObject, XMLParserDelegate {
             link: link,
             boundedRun: boundedRun,
             summary: channelDescription ?? itunesSummary,
-            categories: categories
+            categories: categories.isEmpty ? plainCategories : categories
         )
     }
 }

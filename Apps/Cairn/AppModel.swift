@@ -639,7 +639,7 @@ final class AppModel {
     /// the Settings button tries every item again.
     func backfillMetadata(retryingTried: Bool) async {
         guard let libraryStore, backfillProgress == nil else { return }
-        var tried = Set(devicePreferences.stringArray(forKey: Self.backfillTriedKey) ?? [])
+        let tried = Set(devicePreferences.stringArray(forKey: Self.backfillTriedKey) ?? [])
         let pending = itemsMissingDetails.filter { stored in
             (retryingTried || !tried.contains(stored.id.uuidString))
                 && (tmdbClient != nil || (stored.item.type != .film && stored.item.type != .series))
@@ -657,18 +657,20 @@ final class AppModel {
             let type = stored.item.type
             guard failuresInARow[type, default: 0] < 5 else { continue }
             do {
-                if let details = try await details(for: stored.item),
-                   let current = item(for: stored.id) {
-                    let filled = MetadataBackfill.fill(current.item, with: details)
-                    if filled != current.item {
-                        let document = ItemDocument(item: filled, body: current.document.body)
-                        try libraryStore.updateItem(document, at: current.url)
-                        replaceInSnapshot(StoredItem(document: document, url: current.url, relativePath: current.relativePath))
-                        didUpdateAny = true
-                    }
+                // Courses and podcasts live on any host, and most have no interval of their own in the rate limiter.
+                if type == .course || type == .podcast {
+                    try? await Task.sleep(for: .milliseconds(500))
                 }
+                let details = try await details(for: stored.item) ?? MetadataDetails()
                 failuresInARow[type] = 0
-                tried = markBackfillTried(stored.id)
+                // Starts from the file as it is now. Nil means its match changed during the lookup, so these details are stale.
+                if let updated = try libraryStore.updateLatest(stored, transform: {
+                    $0 = MetadataBackfill.fill($0, with: details)
+                }) {
+                    replaceInSnapshot(updated)
+                    didUpdateAny = true
+                    markBackfillTried(stored.id)
+                }
             } catch {
                 failuresInARow[type, default: 0] += 1
             }
@@ -687,12 +689,10 @@ final class AppModel {
         return try await searchCoordinator.details(type: item.type, ids: item.ids)
     }
 
-    @discardableResult
-    private func markBackfillTried(_ id: UUID) -> Set<String> {
+    private func markBackfillTried(_ id: UUID) {
         var tried = Set(devicePreferences.stringArray(forKey: Self.backfillTriedKey) ?? [])
         tried.insert(id.uuidString)
         devicePreferences.set(tried.sorted(), forKey: Self.backfillTriedKey)
-        return tried
     }
 
     private func replaceInSnapshot(_ stored: StoredItem) {
@@ -769,7 +769,7 @@ final class AppModel {
         if let existing = existingItem(for: candidate) { return .alreadyInLibrary(existing.id) }
         do {
             let ready = try await searchCoordinator.prepareForAdding(candidate)
-            let outcome = saveNewItem(ready.makeItem(added: .today()), action: action)
+            let outcome = await saveNewItem(ready.makeItem(added: .today()), action: action)
             if outcome == .added { prefetchCover(ready.coverURL) }
             return outcome
         } catch {
@@ -777,19 +777,22 @@ final class AppModel {
         }
     }
 
-    /// Writes a new item unless the work is already in the library. There is no suspension between
-    /// the check and the write, so two adds finishing together cannot both save the same work.
-    private func saveNewItem(_ newItem: Item, action: AddAction) -> AddOutcome {
+    /// Writes a new item unless the work is already in the library. The library is read again first, because iCloud
+    /// may have brought in an item since the snapshot was loaded. After that read there is no suspension before the
+    /// write, and the snapshot holds items added meanwhile, so two adds finishing together cannot both save one work.
+    private func saveNewItem(_ newItem: Item, action: AddAction) async -> AddOutcome {
         guard let libraryStore = openLibraryStore() else {
             return .failed(errorMessage ?? "The library is still opening.")
         }
         var item = newItem
         do {
             try applyAddAction(action, to: &item)
+            let onDisk = try await Task.detached { try libraryStore.loadAll().items }.value
+            let index = DuplicateIndex(items: (onDisk + snapshot.items).lazy.map(\.item))
             let stored = try libraryStore.addItem(
                 ItemDocument(item: item, body: ""),
                 queuePosition: queuePosition(for: action),
-                duplicates: .check(duplicateIndex)
+                duplicates: .check(index)
             )
             snapshot.items.append(stored)
             if let order = try? libraryStore.queueStore.load() { snapshot.queueOrder = order }
@@ -797,6 +800,8 @@ final class AppModel {
             refresh()
             return .added
         } catch let duplicate as DuplicateItemError {
+            // The existing item may not be in the snapshot yet.
+            refresh()
             return .alreadyInLibrary(duplicate.existingID)
         } catch {
             return addFailed(error)
@@ -830,7 +835,7 @@ final class AppModel {
         year: Int?,
         creator: String?,
         action: AddAction = .queue(.bottom)
-    ) -> AddOutcome {
+    ) async -> AddOutcome {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else { return .failed("Enter a title.") }
         let cleanCreator = creator?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -841,7 +846,7 @@ final class AppModel {
             year: year,
             added: .today()
         )
-        return saveNewItem(item, action: action)
+        return await saveNewItem(item, action: action)
     }
 
     private func applyAddAction(_ action: AddAction, to item: inout Item) throws {

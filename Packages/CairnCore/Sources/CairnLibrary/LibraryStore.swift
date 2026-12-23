@@ -175,6 +175,23 @@ public struct LibraryStore: Sendable {
         try CoordinatedFile.write(FrontmatterCodec.encode(document), to: url)
     }
 
+    /// Changes an item starting from its file as it is now, in one coordinated read and write, so notes or fields
+    /// edited since `stored` was loaded are kept. Returns the item as it now stands, or nil, writing nothing,
+    /// when the file holds another item or its match changed.
+    public func updateLatest(_ stored: StoredItem, transform: (inout Item) -> Void) throws -> StoredItem? {
+        var result: StoredItem?
+        try CoordinatedFile.update(stored.url) { text in
+            var document = try FrontmatterCodec.decode(text)
+            let before = document.item
+            guard before.id == stored.id, before.type == stored.item.type,
+                  before.ids == stored.item.ids, before.link == stored.item.link else { return nil }
+            transform(&document.item)
+            result = StoredItem(document: document, url: stored.url, relativePath: stored.relativePath)
+            return document.item == before ? nil : FrontmatterCodec.encode(document)
+        }
+        return result
+    }
+
     /// Applies an in-place item mutation, saves the document while preserving its Markdown body verbatim,
     /// and removes the item from `Queue.yaml` if it is no longer queued.
     @discardableResult

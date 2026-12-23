@@ -22,6 +22,7 @@ struct SearchAddSheet: View {
     /// Rows added, or being added, while this sheet has been open, by candidate ID.
     @State private var rowStates: [String: AddRowState] = [:]
     @State private var addedCount = 0
+    @State private var isSavingHandEntry = false
     @State private var addError: String?
     /// Title of the last item added by hand, shown until the next title is typed.
     @State private var lastHandAddedTitle: String?
@@ -94,7 +95,7 @@ struct SearchAddSheet: View {
     }
 
     private var isSaving: Bool {
-        rowStates.values.contains(.saving)
+        rowStates.values.contains(.saving) || isSavingHandEntry
     }
 
     /// The library item that this hand entry would duplicate; adding is blocked while there is one.
@@ -266,7 +267,7 @@ struct SearchAddSheet: View {
                         submitHandEntry()
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!canSubmitHandEntry)
+                    .disabled(!canSubmitHandEntry || isSavingHandEntry)
                 }
             }
         }
@@ -410,6 +411,7 @@ struct SearchAddSheet: View {
             TextField("Year (optional)", text: $handYearText)
             handEntryNotice
         }
+        .disabled(isSavingHandEntry)
         .formStyle(.grouped)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -437,20 +439,25 @@ struct SearchAddSheet: View {
     }
 
     private func submitHandEntry() {
+        guard !isSavingHandEntry else { return }
+        isSavingHandEntry = true
         let title = handTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let outcome = model.addItemByHand(
-            type: handType,
-            title: title,
-            year: parsedHandYear,
-            creator: handCreator,
-            action: selectedAddAction
-        )
-        guard record(outcome) else { return }
-        lastHandAddedTitle = title
-        handTitle = ""
-        handCreator = ""
-        handYearText = ""
-        handTitleFocused = true
+        Task {
+            let outcome = await model.addItemByHand(
+                type: handType,
+                title: title,
+                year: parsedHandYear,
+                creator: handCreator,
+                action: selectedAddAction
+            )
+            isSavingHandEntry = false
+            guard record(outcome) else { return }
+            lastHandAddedTitle = title
+            handTitle = ""
+            handCreator = ""
+            handYearText = ""
+            handTitleFocused = true
+        }
     }
 
     /// Notes an add for the counter and error line; returns whether the item was saved.

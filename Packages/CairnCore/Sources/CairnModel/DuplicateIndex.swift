@@ -23,15 +23,15 @@ extension String {
 
 /// Finds the library item a new item would duplicate.
 ///
-/// Two items are the same work when they have the same type and either share an external metadata ID
-/// or have the same normalised title and year. IDs are compared within a type because TMDB numbers
-/// films and series separately.
+/// Two items are the same work when they share an external metadata ID, or have the same type,
+/// normalised title and year.
 public struct DuplicateIndex: Sendable {
     /// Entries in `Item.ids` that do not identify a work. Courses on one site often share a cover image.
     private static let nonIdentifyingKeys: Set<String> = ["cover_url"]
 
     private struct IDKey: Hashable {
-        var type: ItemType
+        /// Set only for TMDB, which numbers films and series separately. Other IDs identify a work whatever its type.
+        var type: ItemType?
         var provider: String
         var value: String
     }
@@ -77,9 +77,22 @@ public struct DuplicateIndex: Sendable {
     private static func idKeys(for item: Item) -> [IDKey] {
         item.ids.keys.sorted().compactMap { provider in
             guard !nonIdentifyingKeys.contains(provider), let raw = item.ids[provider] else { return nil }
-            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return value.isEmpty ? nil : IDKey(type: item.type, provider: provider, value: value)
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return IDKey(
+                type: provider == "tmdb" ? item.type : nil,
+                provider: provider,
+                value: provider == "feed_url" ? comparableURL(trimmed) : trimmed.lowercased()
+            )
         }
+    }
+
+    /// Only a URL's scheme and host ignore case.
+    private static func comparableURL(_ raw: String) -> String {
+        guard var parts = URLComponents(string: raw) else { return raw }
+        parts.scheme = parts.scheme?.lowercased()
+        parts.host = parts.host?.lowercased()
+        return parts.string ?? raw
     }
 
     private static func workKey(for item: Item) -> WorkKey {

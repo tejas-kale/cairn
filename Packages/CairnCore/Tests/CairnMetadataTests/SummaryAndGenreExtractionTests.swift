@@ -63,6 +63,12 @@ final class SummaryAndGenreExtractionTests: XCTestCase {
         ]), rateLimiter: noWait)
         let details = try await client.details(type: .book, ids: ["open_library": "OL893415W"])
         XCTAssertEqual(details, MetadataDetails(summary: "Desert planet.", genres: ["Ecology"]))
+
+        // The same link pasted into the Add Item sheet.
+        let pasted = try await client.resolve(query: "https://openlibrary.org/works/OL893415W")
+        guard case .directMatch(let book) = pasted else { return XCTFail("Expected a direct match, got \(pasted)") }
+        XCTAssertEqual(book.title, "Dune")
+        XCTAssertEqual(book.ids["open_library"], "OL893414W")
     }
 
     func testOpenLibrarySubjectsAreCleanedDeduplicatedAndCappedAtFive() {
@@ -135,6 +141,14 @@ final class SummaryAndGenreExtractionTests: XCTestCase {
         let show = try await client.lookup(id: feed)
         XCTAssertEqual(show?.summary, "Stories & history.\n\nWeekly.")
         XCTAssertEqual(show?.genres, ["Society & Culture", "Documentary", "History"])
+    }
+
+    func testPlainRSSCategoriesAreUsedWhenThereAreNoITunesOnes() async throws {
+        let feed = "https://feeds.example.com/plain.xml"
+        let xml = "<rss><channel><title>Plain</title><category>Technology</category><category>News</category><item><title>1</title><category>Episode tag</category></item></channel></rss>"
+        let client = PodcastClient(fetcher: fetcher([feed: xml]), rateLimiter: noWait)
+        let show = try await client.lookup(id: feed)
+        XCTAssertEqual(show?.genres, ["Technology", "News"])
     }
 
     func testITunesGenresAreKeptWhenTheFeedHasNone() async throws {

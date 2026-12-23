@@ -87,4 +87,15 @@ final class MoodRankerTests: XCTestCase {
         XCTAssertEqual(MoodRanker.picks(from: [], candidates: [queued("Only")]).count, 1)
         XCTAssertEqual(MoodRanker.picks(from: [], candidates: []).count, 0)
     }
+
+    func testPromptStaysWithinItsBudgetHoweverLongTheFieldsAre() {
+        let long = String(repeating: "語", count: 5_000)
+        let pool = (1...25).map { _ in
+            Item(type: .book, title: long, creator: long, summary: long, genres: [long, long, long], queued: true)
+        }
+        let prompt = MoodRanker.prompt(mood: long, candidates: pool)
+        XCTAssertLessThanOrEqual(prompt.utf8.count, 7_500)
+        XCTAssertTrue(prompt.contains("\n1. "))
+        XCTAssertTrue(prompt.contains("\n3. "))
+    }
 }

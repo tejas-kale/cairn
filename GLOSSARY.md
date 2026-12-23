@@ -41,7 +41,7 @@ Where an attempt or rating came from: entered in Cairn, or imported from Goodrea
 _Avoid_: Source (that means the link to a work's page online)
 
 **Duplicate**:
-A new item that is the same work as one in the library: the same type, and either a shared external ID or the same title and year. Cairn does not add it and offers to open the existing item.
+A new item that is the same work as one in the library: a shared external ID, or the same type, title and year. Cairn does not add it and offers to open the existing item.
 _Avoid_: Copy, clash
 
 **Match**:

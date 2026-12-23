@@ -713,7 +713,8 @@ private struct SummaryGenresView: View {
 
     @State private var isEditing = false
     @State private var summaryText = ""
-    @State private var genresText = ""
+    @State private var genres: [String] = []
+    @State private var newGenresText = ""
 
     var body: some View {
         if isEditing {
@@ -724,14 +725,32 @@ private struct SummaryGenresView: View {
                     .font(.callout)
                     .frame(minHeight: 90, maxHeight: 180)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
-                TextField("Genres, separated by commas", text: $genresText)
+                Text("Genres")
+                    .foregroundStyle(.secondary)
+                ForEach(genres, id: \.self) { genre in
+                    HStack(spacing: 6) {
+                        Text(genre)
+                        Button {
+                            genres.removeAll { $0 == genre }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove \(genre)")
+                        .accessibilityLabel("Remove \(genre)")
+                    }
+                }
+                TextField("Add genres, separated by commas", text: $newGenresText)
                     .textFieldStyle(.roundedBorder)
+                    .onSubmit(addNewGenres)
                 HStack {
                     Spacer()
                     Button("Cancel") { isEditing = false }
                         .keyboardShortcut(.cancelAction)
                     Button("Save") {
-                        onSave(summaryText, parsedGenres)
+                        addNewGenres()
+                        onSave(summaryText, genres)
                         isEditing = false
                     }
                     .buttonStyle(.borderedProminent)
@@ -765,7 +784,8 @@ private struct SummaryGenresView: View {
 
                 Button("Edit") {
                     summaryText = item.summary ?? ""
-                    genresText = item.genres.joined(separator: ", ")
+                    genres = item.genres
+                    newGenresText = ""
                     isEditing = true
                 }
                 .buttonStyle(.bordered)
@@ -775,12 +795,14 @@ private struct SummaryGenresView: View {
         }
     }
 
-    private var parsedGenres: [String] {
-        var seen = Set<String>()
-        return genresText
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    /// Splits only what was typed. Saved genres are never split, since one may contain a comma.
+    private func addNewGenres() {
+        for name in newGenresText.split(separator: ",") {
+            let genre = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !genre.isEmpty, !genres.contains(where: { $0.caseInsensitiveCompare(genre) == .orderedSame }) else { continue }
+            genres.append(genre)
+        }
+        newGenresText = ""
     }
 }
 

@@ -48,4 +48,15 @@ final class DuplicateIndexTests: XCTestCase {
         XCTAssertEqual(index.sameTitleID(type: .film, title: "dune"), saved.id)
         XCTAssertNil(index.sameTitleID(type: .book, title: "dune"))
     }
+
+    func testAnIMDbIDIdentifiesAWorkWhateverItsType() {
+        let saved = Item(type: .film, title: "Chernobyl", ids: ["imdb": "tt7366338"])
+        XCTAssertTrue(existing(saved, matches: Item(type: .series, title: "Chernobyl", year: 2019, ids: ["imdb": "TT7366338"])))
+    }
+
+    func testFeedPathsAreCaseSensitiveButHostsAreNot() {
+        let saved = Item(type: .podcast, title: "One", ids: ["feed_url": "https://Feeds.example.com/Show.xml"])
+        XCTAssertFalse(existing(saved, matches: Item(type: .podcast, title: "Two", ids: ["feed_url": "https://feeds.example.com/show.xml"])))
+        XCTAssertTrue(existing(saved, matches: Item(type: .podcast, title: "Two", ids: ["feed_url": "HTTPS://feeds.example.com/Show.xml"])))
+    }
 }

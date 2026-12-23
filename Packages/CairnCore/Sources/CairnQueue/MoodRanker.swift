@@ -45,21 +45,35 @@ public enum MoodRanker {
             .map(\.item)
     }
 
-    /// The numbered candidate list and mood sent to the model.
+    /// UTF-8 bytes the prompt may use: about 2,500 tokens, which leaves the rest of the context window for the
+    /// instructions, the answer's schema and the answer.
+    private static let promptByteLimit = 7_500
+
+    /// The mood and the numbered candidate list sent to the model. Long fields are shortened, and the lowest-ranked
+    /// candidates are left out when the list would not fit.
     public static func prompt(mood: String, candidates: [Item]) -> String {
-        let lines = candidates.enumerated().map { index, item in
-            var line = "\(index + 1). \(item.title)"
-            if let creator = item.creator, !creator.isEmpty { line += " by \(creator)" }
-            var facts = [item.type.displayName]
-            if !item.genres.isEmpty { facts.append(item.genres.prefix(3).joined(separator: ", ")) }
-            if item.status == .paused { facts.append("already started") }
-            line += " (\(facts.joined(separator: "; ")))"
-            if let summary = item.summary {
-                line += ": " + summary.replacingOccurrences(of: "\n", with: " ").prefix(summaryLimit)
-            }
-            return line
+        var prompt = "How I feel: \(mood.prefix(300))\n\nMy list:"
+        for (index, item) in candidates.enumerated() {
+            let line = "\n\(index + 1). \(describe(item))"
+            guard prompt.utf8.count + line.utf8.count <= promptByteLimit else { break }
+            prompt += line
         }
-        return "How I feel: \(mood.prefix(300))\n\nMy list:\n\(lines.joined(separator: "\n"))"
+        return prompt
+    }
+
+    private static func describe(_ item: Item) -> String {
+        var line = String(item.title.prefix(80))
+        if let creator = item.creator, !creator.isEmpty { line += " by \(creator.prefix(60))" }
+        var facts = [item.type.displayName]
+        if !item.genres.isEmpty {
+            facts.append(item.genres.prefix(3).map { String($0.prefix(30)) }.joined(separator: ", "))
+        }
+        if item.status == .paused { facts.append("already started") }
+        line += " (\(facts.joined(separator: "; ")))"
+        if let summary = item.summary {
+            line += ": \(summary.prefix(summaryLimit).replacingOccurrences(of: "\n", with: " "))"
+        }
+        return line
     }
 
     /// Turns the model's numbered answers into picks. Numbers that are not in the list or repeat are dropped,

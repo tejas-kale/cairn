@@ -61,6 +61,6 @@ Library root (`iCloud Drive › Cairn`, iCloud container `iCloud.com.tejaskale.c
 - Re-import (Goodreads and IMDb) only adds items and attempts: it never unqueues an item, never finishes an open attempt and never replaces a rating.
 - TMDB: only items with TMDB-derived fields carry `refreshed`, refetched before 6 months (< 180 days, e.g. >= 170 days). Posters live only in `~/Library/Caches/Cairn`. Build fails clearly if `TMDB_API_KEY` is missing or placeholder.
 - Ratings: scale 10 halves rounded half-up (`(value + 1) / 2`: 8->4, 7->4, 5->3); file preserves original `{value, scale, origin}`.
-- Duplicates: `LibraryStore.addItem` throws `DuplicateItemError` when an item of the same type shares an external ID (`cover_url` is not one), or has the same normalised title and year. Only the importers pass `duplicates: .allow`, because they match rows to existing items themselves.
+- Duplicates: `LibraryStore.addItem` throws `DuplicateItemError` when an item shares an external ID (`tmdb` within one type only; `cover_url` is not one), or has the same type, normalised title and year. Only the importers pass `duplicates: .allow`, because they match rows to existing items themselves.
 - `summary` and `genres`: a metadata refresh or backfill fills them only when empty and never replaces what is there.
 - "Pick for me" runs on the Mac's on-device Foundation Models only. `MoodRanker` cuts the queue to 25 candidates before the model sees them, and checks the picks it returns.

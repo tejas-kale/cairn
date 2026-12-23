@@ -52,4 +52,34 @@ final class DuplicateAddTests: XCTestCase {
         XCTAssertEqual(merged.item.summary, "A heist.")
         XCTAssertEqual(merged.item.genres, ["Crime"])
     }
+
+    func testUpdatingTheLatestFileKeepsNotesAndFieldsChangedSinceItWasLoaded() throws {
+        let store = try makeStore()
+        let stale = try store.addItem(ItemDocument(item: Item(type: .film, title: "Heat", ids: ["tmdb": "949"]), body: "Old"))
+        var edited = stale.document
+        edited.item.tags = ["rewatch"]
+        edited.body = "New notes"
+        try store.updateItem(edited, at: stale.url)
+
+        let updated = try XCTUnwrap(store.updateLatest(stale) { $0.summary = "A heist." })
+
+        XCTAssertEqual(updated.document.body, "New notes")
+        let onDisk = try XCTUnwrap(store.loadAll().items.first)
+        XCTAssertEqual(onDisk.document, updated.document)
+        XCTAssertEqual(onDisk.item.tags, ["rewatch"])
+        XCTAssertEqual(onDisk.item.summary, "A heist.")
+    }
+
+    func testUpdatingTheLatestFileDoesNothingWhenTheMatchOrItemChanged() throws {
+        let store = try makeStore()
+        let stale = try store.addItem(ItemDocument(item: Item(type: .film, title: "Heat", ids: ["tmdb": "949"])))
+        var rematched = stale.document
+        rematched.item.ids = ["tmdb": "1"]
+        try store.updateItem(rematched, at: stale.url)
+        XCTAssertNil(try store.updateLatest(stale) { $0.summary = "Wrong" })
+        XCTAssertNil(try store.loadAll().items.first?.item.summary)
+
+        try store.updateItem(ItemDocument(item: Item(type: .film, title: "Other", ids: ["tmdb": "949"])), at: stale.url)
+        XCTAssertNil(try store.updateLatest(stale) { $0.summary = "Wrong" })
+    }
 }

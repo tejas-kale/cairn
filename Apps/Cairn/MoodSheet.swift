@@ -194,15 +194,9 @@ private struct MoodPickRow: View {
         switch item.status {
         case .paused:
             Button("Resume") { model.resumeAttempt(for: stored) }
-        case .queued where item.type == .book:
-            Menu("Start") {
-                ForEach(AttemptFormat.standardBookFormats, id: \.self) { format in
-                    Button(format.displayName) { model.startAttempt(for: stored, format: format) }
-                }
-            }
-            .fixedSize()
         case .queued:
-            Button("Start") { model.startAttempt(for: stored) }
+            StartAttemptControl(model: model, stored: stored)
+                .fixedSize()
         case .inProgress, .done, .dropped:
             Text(item.status.displayName)
                 .font(.caption)
