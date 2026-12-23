@@ -82,6 +82,31 @@ public struct LibrarySnapshot: Equatable, Sendable {
     }
 }
 
+/// Thrown when a new item is the same work as one already in the library.
+public struct DuplicateItemError: Error, Equatable, LocalizedError, Sendable {
+    public var existingID: UUID
+    public var title: String
+
+    public init(existingID: UUID, title: String) {
+        self.existingID = existingID
+        self.title = title
+    }
+
+    public var errorDescription: String? {
+        "\(title) is already in your library."
+    }
+}
+
+/// How `LibraryStore.addItem` guards against adding a work twice.
+public enum DuplicateCheck: Sendable {
+    /// Reads the library from disk and compares.
+    case library
+    /// Compares with items the caller already has loaded.
+    case check(DuplicateIndex)
+    /// Adds without comparing. For imports, which match rows to existing items themselves.
+    case allow
+}
+
 /// Manages Cairn's on-disk library folder (`Books/`, `Films/`, ..., `Imports/`, `Cairn.yaml`, `Queue.yaml`).
 public struct LibraryStore: Sendable {
     public let root: URL
@@ -108,13 +133,23 @@ public struct LibraryStore: Sendable {
     }
 
     /// Writes a new item into its type subfolder using an immutable filename and enqueues it if queued.
+    /// Throws `DuplicateItemError`, writing nothing, when the work is already in the library.
     @discardableResult
     public func addItem(
         _ document: ItemDocument,
         queuePosition: QueuePosition = .bottom,
+        duplicates: DuplicateCheck = .library,
         fileManager fm: FileManager = .default
     ) throws -> StoredItem {
         try initializeIfNeeded(fileManager: fm)
+        let index: DuplicateIndex? = switch duplicates {
+        case .library: DuplicateIndex(items: try loadAll(fileManager: fm).items.map(\.item))
+        case .check(let index): index
+        case .allow: nil
+        }
+        if let existingID = index?.existingID(for: document.item) {
+            throw DuplicateItemError(existingID: existingID, title: document.item.title)
+        }
         let folder = root.appendingPathComponent(document.item.type.folderName, isDirectory: true)
         let fileName = ItemFileName.make(for: document.item, in: folder, fileManager: fm)
         let url = folder.appendingPathComponent(fileName)

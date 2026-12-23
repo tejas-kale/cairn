@@ -262,7 +262,8 @@ public struct GoodreadsImporter: Sendable {
         applyInitialShelfState(parsed, to: &item)
         let stored = try libraryStore.addItem(
             ItemDocument(item: item, body: parsed.body),
-            queuePosition: .bottom
+            queuePosition: .bottom,
+            duplicates: .allow
         )
         try reviewListStore.updateRowStatus(rowKey: row.rowKey, status: .resolved, in: reviewListURL)
         return stored
@@ -637,7 +638,8 @@ public struct GoodreadsImporter: Sendable {
         applyInitialShelfState(row, to: &item)
         return try libraryStore.addItem(
             ItemDocument(item: item, body: row.body),
-            queuePosition: .bottom
+            queuePosition: .bottom,
+            duplicates: .allow
         )
     }
 

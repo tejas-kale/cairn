@@ -45,6 +45,9 @@ public enum ItemMerger {
         merged.rating = newer.rating ?? older.rating
         merged.ids = newer.ids.merging(older.ids) { newerValue, _ in newerValue }
         merged.tags = union(newer.tags, older.tags)
+        merged.summary = newer.summary ?? older.summary
+        // Not a union: a genre removed by hand on one device must not come back from the other.
+        merged.genres = newer.genres.isEmpty ? older.genres : newer.genres
         merged.extraFrontmatter = union(newer.extraFrontmatter, older.extraFrontmatter)
 
         for idx in older.attempts.indices {

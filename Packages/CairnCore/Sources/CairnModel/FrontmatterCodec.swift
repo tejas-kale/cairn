@@ -12,7 +12,7 @@ public enum FrontmatterError: Error, Equatable {
 public enum FrontmatterCodec {
     private static let knownKeys: Set<String> = [
         "id", "type", "title", "creator", "year", "length", "ids", "bounded_run", "season_episodes",
-        "refreshed", "added", "reason_added", "tags", "link", "queued",
+        "refreshed", "added", "reason_added", "tags", "summary", "genres", "link", "queued",
         "deadline", "rating", "attempts",
     ]
 
@@ -57,6 +57,12 @@ public enum FrontmatterCodec {
             let formatted = i.tags.map { YAMLSubset.formatScalar($0) }.joined(separator: ", ")
             lines.append("tags: [\(formatted)]")
         }
+        if let summary = i.summary, !summary.isEmpty {
+            lines.append("summary: \(YAMLSubset.formatScalar(summary))")
+        }
+        if !i.genres.isEmpty {
+            lines.append("genres: [\(i.genres.map(formatGenre).joined(separator: ", "))]")
+        }
         if let link = i.link {
             lines.append("link: \(YAMLSubset.formatScalar(link.absoluteString))")
         }
@@ -82,6 +88,11 @@ public enum FrontmatterCodec {
         lines.append(contentsOf: i.extraFrontmatter)
         lines.append("---")
         return lines.joined(separator: "\n") + "\n" + doc.body
+    }
+
+    /// An unquoted apostrophe inside a flow list reads as an opening quote, so "Children's" is always quoted.
+    private static func formatGenre(_ genre: String) -> String {
+        genre.contains("'") ? YAMLSubset.quote(genre) : YAMLSubset.formatScalar(genre)
     }
 
     private static func encodeAttempt(_ a: Attempt) -> String {
@@ -205,7 +216,9 @@ public enum FrontmatterCodec {
         let boundedRun = try decodeBool(parsed["bounded_run"], field: "bounded_run")
         let seasonEpisodeCounts = try decodeSeasonEpisodeCounts(parsed["season_episodes"])
         let reasonAdded = scalar("reason_added").flatMap { $0.isEmpty ? nil : $0 }
-        let tags = try decodeTags(parsed["tags"])
+        let tags = try decodeStringList(parsed["tags"], field: "tags")
+        let summary = scalar("summary").flatMap { $0.isEmpty ? nil : $0 }
+        let genres = try decodeGenres(parsed["genres"])
         let link: URL? = scalar("link").flatMap { $0.isEmpty ? nil : URL(string: $0) }
         let queued = try decodeBool(parsed["queued"], field: "queued") ?? false
         let deadline = try decodeDeadline(parsed["deadline"])
@@ -226,6 +239,8 @@ public enum FrontmatterCodec {
             added: added,
             reasonAdded: reasonAdded,
             tags: tags,
+            summary: summary,
+            genres: genres,
             link: link,
             queued: queued,
             deadline: deadline,
@@ -327,17 +342,23 @@ public enum FrontmatterCodec {
         return out
     }
 
-    private static func decodeTags(_ node: YAMLSubset.Node?) throws -> [String] {
+    private static func decodeStringList(_ node: YAMLSubset.Node?, field: String) throws -> [String] {
         guard let node, node != .null else { return [] }
         guard let items = node.listItems else {
-            throw FrontmatterError.invalidValue(field: "tags", value: "expected list")
+            throw FrontmatterError.invalidValue(field: field, value: "expected list")
         }
         return try items.map { item in
             guard let s = item.stringValue else {
-                throw FrontmatterError.invalidValue(field: "tags", value: "expected string")
+                throw FrontmatterError.invalidValue(field: field, value: "expected string")
             }
             return s
         }
+    }
+
+    /// Accepts a single genre typed by hand (`genres: Drama`) as well as a list.
+    private static func decodeGenres(_ node: YAMLSubset.Node?) throws -> [String] {
+        if let single = node?.stringValue { return single.isEmpty ? [] : [single] }
+        return try decodeStringList(node, field: "genres")
     }
 
     private static func decodeDeadline(_ node: YAMLSubset.Node?) throws -> Deadline? {
