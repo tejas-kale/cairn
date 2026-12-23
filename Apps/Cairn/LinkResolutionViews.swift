@@ -165,7 +165,8 @@ struct UnknownLinkView: View {
     @Binding var courseTitle: String
     @Binding var lessonsText: String
     let submitTitle: String
-    let isSubmitting: Bool
+    let state: AddRowState
+    let onOpen: (UUID) -> Void
     let onAddAsCourse: (_ title: String, _ lessonsCount: Int?) -> Void
 
     private var trimmedTitle: String {
@@ -186,7 +187,7 @@ struct UnknownLinkView: View {
     }
 
     private var canAddCourse: Bool {
-        !trimmedTitle.isEmpty && hasValidLessonsInput && !isSubmitting
+        !trimmedTitle.isEmpty && hasValidLessonsInput
     }
 
     var body: some View {
@@ -232,11 +233,14 @@ struct UnknownLinkView: View {
 
                 Spacer()
 
-                Button(submitTitle) {
-                    onAddAsCourse(trimmedTitle, parsedLessonsCount)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canAddCourse)
+                AddStateButton(
+                    state: state,
+                    title: submitTitle,
+                    isProminent: true,
+                    isDisabled: !canAddCourse,
+                    onAdd: { onAddAsCourse(trimmedTitle, parsedLessonsCount) },
+                    onOpen: onOpen
+                )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -295,10 +299,66 @@ struct SendToDeepwellView: View {
     }
 }
 
+/// Where one addable work stands in the Add Item sheet.
+enum AddRowState: Equatable {
+    case ready
+    case saving
+    case added
+    case inLibrary(UUID)
+}
+
+/// The add button for a work: Add, then a spinner, then a green Added; or "In library" with Open.
+struct AddStateButton: View {
+    let state: AddRowState
+    let title: String
+    var isProminent = false
+    var isDisabled = false
+    let onAdd: () -> Void
+    let onOpen: (UUID) -> Void
+
+    var body: some View {
+        switch state {
+        case .ready:
+            if isProminent {
+                Button(title, action: onAdd)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isDisabled)
+            } else {
+                Button(title, action: onAdd)
+                    .buttonStyle(.bordered)
+                    .disabled(isDisabled)
+            }
+        case .saving:
+            Button("Adding…") {}
+                .buttonStyle(.bordered)
+                .disabled(true)
+        case .added:
+            // Not `.disabled`, which would grey out the green; it takes no clicks instead.
+            Button {} label: {
+                Label("Added", systemImage: "checkmark")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.green)
+            .allowsHitTesting(false)
+            .focusable(false)
+        case .inLibrary(let id):
+            HStack(spacing: 8) {
+                Text("In library")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Open") { onOpen(id) }
+                    .buttonStyle(.bordered)
+            }
+        }
+    }
+}
+
 struct CandidateRow: View {
     let candidate: MatchCandidate
     let coverCache: CoverCache
     let actionTitle: String
+    let state: AddRowState
+    let onOpen: (UUID) -> Void
     let onSelect: () -> Void
 
     var body: some View {
@@ -340,13 +400,14 @@ struct CandidateRow: View {
                 .padding(.vertical, 3)
                 .background(.quaternary, in: Capsule())
 
-            Button(actionTitle, action: onSelect)
-                .buttonStyle(.bordered)
+            AddStateButton(state: state, title: actionTitle, onAdd: onSelect, onOpen: onOpen)
                 .controlSize(.small)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2, perform: onSelect)
+        .onTapGesture(count: 2) {
+            if state == .ready { onSelect() }
+        }
     }
 }
 

@@ -541,6 +541,11 @@ struct ItemDetailView: View {
                 }
             }
 
+            SummaryGenresView(item: item) { summary, genres in
+                model.setSummary(summary, genres: genres, for: stored)
+            }
+            .id(item.id)
+
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
                 metadataRow("Type", item.type.displayName)
                 if let creator = item.creator, !creator.isEmpty {
@@ -698,6 +703,84 @@ struct ItemDetailView: View {
             parts.append("· Start by \(startBy.isoString)")
         }
         return parts.joined(separator: " ")
+    }
+}
+
+/// The item's summary and genres, with an Edit button that swaps them for text fields in place.
+private struct SummaryGenresView: View {
+    let item: Item
+    let onSave: (String, [String]) -> Void
+
+    @State private var isEditing = false
+    @State private var summaryText = ""
+    @State private var genresText = ""
+
+    var body: some View {
+        if isEditing {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Summary")
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $summaryText)
+                    .font(.callout)
+                    .frame(minHeight: 90, maxHeight: 180)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                TextField("Genres, separated by commas", text: $genresText)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { isEditing = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Save") {
+                        onSave(summaryText, parsedGenres)
+                        isEditing = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .font(.callout)
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let summary = item.summary {
+                        Text(summary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("No summary.")
+                            .foregroundStyle(.secondary)
+                    }
+                    if !item.genres.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(item.genres, id: \.self) { genre in
+                                Text(genre)
+                                    .font(.caption)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button("Edit") {
+                    summaryText = item.summary ?? ""
+                    genresText = item.genres.joined(separator: ", ")
+                    isEditing = true
+                }
+                .buttonStyle(.bordered)
+                .help("Edit the summary and genres")
+            }
+            .font(.callout)
+        }
+    }
+
+    private var parsedGenres: [String] {
+        var seen = Set<String>()
+        return genresText
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
     }
 }
 

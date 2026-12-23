@@ -154,6 +154,16 @@ struct QueueView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .automatic) {
+                    Button {
+                        model.showingMoodSheet = true
+                    } label: {
+                        Label("Pick for me", systemImage: "sparkles")
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .disabled(model.phase == .opening)
+                    .help("Suggest queued or paused items for your mood (⇧⌘P)")
+                }
+                ToolbarItem(placement: .automatic) {
                     Button(role: .destructive) {
                         if let selectedItem {
                             delete(selectedItem)

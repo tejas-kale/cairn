@@ -57,6 +57,9 @@ struct RootView: View {
         }) { mode in
             SearchAddSheet(model: model, mode: mode)
         }
+        .sheet(isPresented: $model.showingMoodSheet) {
+            MoodSheet(model: model)
+        }
         .sheet(item: $model.activeReviewSheet) { sheet in
             ImportReviewView(model: model, initialURL: sheet.url)
         }
