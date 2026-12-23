@@ -251,6 +251,10 @@ public struct TMDBClient: MetadataSource, Sendable {
         let poster_path: String?
     }
 
+    private struct Genre: Decodable {
+        let name: String?
+    }
+
     private struct ExternalIDs: Decodable {
         let imdb_id: String?
     }
@@ -273,6 +277,8 @@ public struct TMDBClient: MetadataSource, Sendable {
         let imdb_id: String?
         let external_ids: ExternalIDs?
         let credits: MovieCredits?
+        let overview: String?
+        let genres: [Genre]?
     }
 
     private struct TVDetailResponse: Decodable {
@@ -295,6 +301,8 @@ public struct TMDBClient: MetadataSource, Sendable {
         let poster_path: String?
         let created_by: [Creator]?
         let external_ids: ExternalIDs?
+        let overview: String?
+        let genres: [Genre]?
     }
 
     private struct FindResponse: Decodable {
@@ -338,7 +346,9 @@ public struct TMDBClient: MetadataSource, Sendable {
             coverURL: Self.posterURL(from: movie.poster_path),
             matchSource: id,
             needsLookup: false,
-            refreshed: today()
+            refreshed: today(),
+            summary: MetadataText.summary(movie.overview),
+            genres: MetadataText.genres((movie.genres ?? []).compactMap(\.name))
         )
     }
 
@@ -384,7 +394,9 @@ public struct TMDBClient: MetadataSource, Sendable {
             needsLookup: false,
             boundedRun: boundedRun,
             seasonEpisodeCounts: Self.seasonEpisodeCounts(from: tv.seasons),
-            refreshed: today()
+            refreshed: today(),
+            summary: MetadataText.summary(tv.overview),
+            genres: MetadataText.genres((tv.genres ?? []).compactMap(\.name))
         )
     }
 

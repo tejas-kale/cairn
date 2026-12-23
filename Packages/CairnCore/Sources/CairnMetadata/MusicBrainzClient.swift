@@ -43,7 +43,7 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         if let kind = Self.extractLookupTarget(from: rawID) {
             switch kind {
             case .releaseGroup(let mbid):
-                guard let url = URL(string: "https://musicbrainz.org/ws/2/release-group/\(mbid)?inc=artists&fmt=json") else {
+                guard let url = URL(string: "https://musicbrainz.org/ws/2/release-group/\(mbid)?inc=artists+genres+tags&fmt=json") else {
                     throw MetadataError.invalidURL(rawID)
                 }
                 guard let data = try await getOptionalData(from: url) else {
@@ -57,6 +57,14 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
             }
         }
         return nil
+    }
+
+    /// An album matched from a release link can hold a release ID instead of a release group ID.
+    public func details(type: ItemType, ids: [String: String]) async throws -> MetadataDetails? {
+        guard let mbid = ids["musicbrainz"] else { return nil }
+        var album = try await lookup(id: mbid)
+        if album == nil { album = try await lookup(id: "release:\(mbid)") }
+        return album.map { MetadataDetails(genres: $0.genres) }
     }
 
     public func resolve(query: String) async throws -> MetadataSearchResult {
@@ -77,7 +85,7 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
     }
 
     private func lookupRelease(mbid: String) async throws -> MatchCandidate? {
-        guard let url = URL(string: "https://musicbrainz.org/ws/2/release/\(mbid)?inc=release-groups+artists&fmt=json") else {
+        guard let url = URL(string: "https://musicbrainz.org/ws/2/release/\(mbid)?inc=release-groups+artists+genres+tags&fmt=json") else {
             throw MetadataError.invalidURL(mbid)
         }
         guard let data = try await getOptionalData(from: url) else {
@@ -91,7 +99,9 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
                 id: rgID.lowercased(),
                 title: rg.title ?? release.title,
                 firstReleaseDate: rg.firstReleaseDate ?? release.date,
-                artistCredit: rg.artistCredit ?? release.artistCredit
+                artistCredit: rg.artistCredit ?? release.artistCredit,
+                genres: rg.genres?.isEmpty == false ? rg.genres : release.genres,
+                tags: rg.tags?.isEmpty == false ? rg.tags : release.tags
             )
             if let candidate = makeCandidate(from: mergedRG) {
                 return candidate
@@ -114,7 +124,8 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
             link: URL(string: "https://musicbrainz.org/release/\(relID.lowercased())"),
             coverURL: URL(string: "https://coverartarchive.org/release/\(relID.lowercased())/front-500"),
             matchSource: id,
-            needsLookup: false
+            needsLookup: false,
+            genres: Self.genres(release.genres, tags: release.tags)
         )
     }
 
@@ -160,6 +171,11 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         }
     }
 
+    private struct Tag: Decodable {
+        let name: String?
+        let count: Int?
+    }
+
     private struct ReleaseGroupDoc: Decodable {
         struct ArtistCredit: Decodable {
             struct ArtistRef: Decodable {
@@ -174,12 +190,16 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         let title: String?
         let firstReleaseDate: String?
         let artistCredit: [ArtistCredit]?
+        let genres: [Tag]?
+        let tags: [Tag]?
 
         enum CodingKeys: String, CodingKey {
             case id
             case title
             case firstReleaseDate = "first-release-date"
             case artistCredit = "artist-credit"
+            case genres
+            case tags
         }
     }
 
@@ -189,12 +209,16 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
         let date: String?
         let artistCredit: [ReleaseGroupDoc.ArtistCredit]?
         let releaseGroup: ReleaseGroupDoc?
+        let genres: [Tag]?
+        let tags: [Tag]?
 
         enum CodingKeys: String, CodingKey {
             case id
             case title
             case date
             case artistCredit = "artist-credit"
+            case genres
+            case tags
             case releaseGroup = "release-group"
         }
     }
@@ -225,8 +249,18 @@ public struct MusicBrainzClient: MetadataSource, Sendable {
             link: URL(string: "https://musicbrainz.org/release-group/\(mbid)"),
             coverURL: URL(string: "https://coverartarchive.org/release-group/\(mbid)/front-500"),
             matchSource: id,
-            needsLookup: false
+            needsLookup: false,
+            genres: Self.genres(doc.genres, tags: doc.tags)
         )
+    }
+
+    /// Curated genres, or free-form tags when an album has none; most votes first, without downvoted ones.
+    private static func genres(_ genres: [Tag]?, tags: [Tag]?) -> [String] {
+        let chosen = genres?.isEmpty == false ? genres : tags
+        let ranked = (chosen ?? [])
+            .filter { ($0.count ?? 0) >= 0 }
+            .sorted { ($0.count ?? 0, $1.name ?? "") > ($1.count ?? 0, $0.name ?? "") }
+        return MetadataText.genres(ranked.compactMap(\.name))
     }
 
     private static func formatArtistCredit(_ credits: [ReleaseGroupDoc.ArtistCredit]?) -> String? {

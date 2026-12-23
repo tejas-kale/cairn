@@ -323,3 +323,25 @@ struct EpisodeLogPopover: View {
         .frame(width: 260)
     }
 }
+
+/// Starts an item: a format menu for a book, a plain button for anything else.
+struct StartAttemptControl: View {
+    let model: AppModel
+    let stored: StoredItem
+
+    var body: some View {
+        if stored.item.type == .book {
+            Menu("Start") {
+                ForEach(AttemptFormat.standardBookFormats, id: \.self) { format in
+                    Button(format.displayName) {
+                        model.startAttempt(for: stored, format: format)
+                    }
+                }
+            }
+        } else {
+            Button("Start") {
+                model.startAttempt(for: stored)
+            }
+        }
+    }
+}

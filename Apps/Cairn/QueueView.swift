@@ -154,6 +154,16 @@ struct QueueView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .automatic) {
+                    Button {
+                        model.showingMoodSheet = true
+                    } label: {
+                        Label("Pick for me", systemImage: "sparkles")
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .disabled(model.phase == .opening)
+                    .help("Suggest queued or paused items for your mood (⇧⌘P)")
+                }
+                ToolbarItem(placement: .automatic) {
                     Button(role: .destructive) {
                         if let selectedItem {
                             delete(selectedItem)
@@ -174,19 +184,7 @@ struct QueueView: View {
         Button("Open Details") {
             model.queuePath.append(stored.id)
         }
-        if stored.item.type == .book {
-            Menu("Start") {
-                ForEach(AttemptFormat.standardBookFormats, id: \.self) { format in
-                    Button(format.displayName) {
-                        model.startAttempt(for: stored, format: format)
-                    }
-                }
-            }
-        } else {
-            Button("Start") {
-                model.startAttempt(for: stored)
-            }
-        }
+        StartAttemptControl(model: model, stored: stored)
         Menu("Move") {
             ForEach(QueuePlacement.allCases) { placement in
                 Button("Move to \(placement.displayName)") {

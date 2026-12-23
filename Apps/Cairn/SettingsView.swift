@@ -365,6 +365,7 @@ private struct ImportSettingsTab: View {
 
     @State private var isConfirmingClear = false
 
+    private var missingDetailsCount: Int { model.itemsMissingDetails.count }
     private var isImportDisabled: Bool { model.phase == .opening || model.isImporting }
 
     var body: some View {
@@ -419,6 +420,36 @@ private struct ImportSettingsTab: View {
                 Text("Import")
             } footer: {
                 Text("Running an import again adds only new items and attempts.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                LabeledContent {
+                    HStack(spacing: 12) {
+                        if let progress = model.backfillProgress {
+                            ProgressView(value: Double(progress.processed), total: Double(progress.total))
+                                .frame(width: 80)
+                            Text("\(progress.processed)/\(progress.total)")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("Backfill metadata") {
+                            Task { await model.backfillMetadata(retryingTried: true) }
+                        }
+                        .disabled(model.phase == .opening || model.backfillProgress != nil || missingDetailsCount == 0)
+                    }
+                } label: {
+                    SettingsRowLabel(
+                        title: "Summaries and genres",
+                        caption: missingDetailsCount == 1 ? "1 item missing" : "\(missingDetailsCount) items missing"
+                    )
+                }
+            } header: {
+                Text("Metadata")
+            } footer: {
+                Text("Fetches missing summaries and genres for matched items. Cairn also does this in the background when it opens.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

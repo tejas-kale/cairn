@@ -82,6 +82,31 @@ public struct LibrarySnapshot: Equatable, Sendable {
     }
 }
 
+/// Thrown when a new item is the same work as one already in the library.
+public struct DuplicateItemError: Error, Equatable, LocalizedError, Sendable {
+    public var existingID: UUID
+    public var title: String
+
+    public init(existingID: UUID, title: String) {
+        self.existingID = existingID
+        self.title = title
+    }
+
+    public var errorDescription: String? {
+        "\(title) is already in your library."
+    }
+}
+
+/// How `LibraryStore.addItem` guards against adding a work twice.
+public enum DuplicateCheck: Sendable {
+    /// Reads the library from disk and compares.
+    case library
+    /// Compares with items the caller already has loaded.
+    case check(DuplicateIndex)
+    /// Adds without comparing. For imports, which match rows to existing items themselves.
+    case allow
+}
+
 /// Manages Cairn's on-disk library folder (`Books/`, `Films/`, ..., `Imports/`, `Cairn.yaml`, `Queue.yaml`).
 public struct LibraryStore: Sendable {
     public let root: URL
@@ -108,13 +133,23 @@ public struct LibraryStore: Sendable {
     }
 
     /// Writes a new item into its type subfolder using an immutable filename and enqueues it if queued.
+    /// Throws `DuplicateItemError`, writing nothing, when the work is already in the library.
     @discardableResult
     public func addItem(
         _ document: ItemDocument,
         queuePosition: QueuePosition = .bottom,
+        duplicates: DuplicateCheck = .library,
         fileManager fm: FileManager = .default
     ) throws -> StoredItem {
         try initializeIfNeeded(fileManager: fm)
+        let index: DuplicateIndex? = switch duplicates {
+        case .library: DuplicateIndex(items: try loadAll(fileManager: fm).items.map(\.item))
+        case .check(let index): index
+        case .allow: nil
+        }
+        if let existingID = index?.existingID(for: document.item) {
+            throw DuplicateItemError(existingID: existingID, title: document.item.title)
+        }
         let folder = root.appendingPathComponent(document.item.type.folderName, isDirectory: true)
         let fileName = ItemFileName.make(for: document.item, in: folder, fileManager: fm)
         let url = folder.appendingPathComponent(fileName)
@@ -138,6 +173,23 @@ public struct LibraryStore: Sendable {
     /// Updates an existing item at its fixed `url` without ever renaming the file.
     public func updateItem(_ document: ItemDocument, at url: URL) throws {
         try CoordinatedFile.write(FrontmatterCodec.encode(document), to: url)
+    }
+
+    /// Changes an item starting from its file as it is now, in one coordinated read and write, so notes or fields
+    /// edited since `stored` was loaded are kept. Returns the item as it now stands, or nil, writing nothing,
+    /// when the file holds another item or its match changed.
+    public func updateLatest(_ stored: StoredItem, transform: (inout Item) -> Void) throws -> StoredItem? {
+        var result: StoredItem?
+        try CoordinatedFile.update(stored.url) { text in
+            var document = try FrontmatterCodec.decode(text)
+            let before = document.item
+            guard before.id == stored.id, before.type == stored.item.type,
+                  before.ids == stored.item.ids, before.link == stored.item.link else { return nil }
+            transform(&document.item)
+            result = StoredItem(document: document, url: stored.url, relativePath: stored.relativePath)
+            return document.item == before ? nil : FrontmatterCodec.encode(document)
+        }
+        return result
     }
 
     /// Applies an in-place item mutation, saves the document while preserving its Markdown body verbatim,

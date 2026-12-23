@@ -32,7 +32,8 @@ public struct OpenGraphMetadata: Hashable, Sendable {
             url: url,
             title: resolvedTitle,
             imageURL: imageURL,
-            lessonsCount: lessonsCount
+            lessonsCount: lessonsCount,
+            summary: description
         )
     }
 }
@@ -43,7 +44,8 @@ public extension MatchCandidate {
         url: URL,
         title: String,
         imageURL: URL? = nil,
-        lessonsCount: Int? = nil
+        lessonsCount: Int? = nil,
+        summary: String? = nil
     ) -> MatchCandidate {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         var ids: [String: String] = [:]
@@ -63,7 +65,8 @@ public extension MatchCandidate {
             link: url,
             coverURL: imageURL,
             matchSource: "open_graph",
-            needsLookup: false
+            needsLookup: false,
+            summary: MetadataText.summary(summary)
         )
     }
 }

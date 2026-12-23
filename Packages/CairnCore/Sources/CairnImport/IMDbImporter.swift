@@ -232,7 +232,7 @@ public struct IMDbImporter: Sendable {
                 }
             } else if let candidate = target.candidate {
                 let item = Self.makeNewItem(from: candidate, state: state, importDate: importDate)
-                let stored = try libraryStore.addItem(ItemDocument(item: item, body: ""), queuePosition: .bottom)
+                let stored = try libraryStore.addItem(ItemDocument(item: item, body: ""), queuePosition: .bottom, duplicates: .allow)
                 snapshot.items.append(stored)
                 if stored.item.status == .queued {
                     newlyQueued.append((state, stored.id))
@@ -291,7 +291,7 @@ public struct IMDbImporter: Sendable {
             }
         } else {
             let item = Self.makeNewItem(from: hydrated, state: state, importDate: today())
-            stored = try libraryStore.addItem(ItemDocument(item: item, body: ""), queuePosition: .bottom)
+            stored = try libraryStore.addItem(ItemDocument(item: item, body: ""), queuePosition: .bottom, duplicates: .allow)
         }
         try reviewListStore.updateRowStatus(rowKey: row.rowKey, status: .resolved, in: reviewListURL)
         return stored
@@ -329,7 +329,7 @@ public struct IMDbImporter: Sendable {
             queued: state.isOnWatchlist
         )
         Self.applyToNewItem(state, to: &item)
-        let stored = try libraryStore.addItem(ItemDocument(item: item, body: ""), queuePosition: .bottom)
+        let stored = try libraryStore.addItem(ItemDocument(item: item, body: ""), queuePosition: .bottom, duplicates: .allow)
         try reviewListStore.updateRowStatus(rowKey: row.rowKey, status: .resolved, in: reviewListURL)
         return stored
     }

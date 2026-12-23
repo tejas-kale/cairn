@@ -541,6 +541,11 @@ struct ItemDetailView: View {
                 }
             }
 
+            SummaryGenresView(item: item) { summary, genres in
+                model.setSummary(summary, genres: genres, for: stored)
+            }
+            .id(item.id)
+
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
                 metadataRow("Type", item.type.displayName)
                 if let creator = item.creator, !creator.isEmpty {
@@ -698,6 +703,106 @@ struct ItemDetailView: View {
             parts.append("· Start by \(startBy.isoString)")
         }
         return parts.joined(separator: " ")
+    }
+}
+
+/// The item's summary and genres, with an Edit button that swaps them for text fields in place.
+private struct SummaryGenresView: View {
+    let item: Item
+    let onSave: (String, [String]) -> Void
+
+    @State private var isEditing = false
+    @State private var summaryText = ""
+    @State private var genres: [String] = []
+    @State private var newGenresText = ""
+
+    var body: some View {
+        if isEditing {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Summary")
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $summaryText)
+                    .font(.callout)
+                    .frame(minHeight: 90, maxHeight: 180)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                Text("Genres")
+                    .foregroundStyle(.secondary)
+                ForEach(genres, id: \.self) { genre in
+                    HStack(spacing: 6) {
+                        Text(genre)
+                        Button {
+                            genres.removeAll { $0 == genre }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove \(genre)")
+                        .accessibilityLabel("Remove \(genre)")
+                    }
+                }
+                TextField("Add genres, separated by commas", text: $newGenresText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(addNewGenres)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { isEditing = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Save") {
+                        addNewGenres()
+                        onSave(summaryText, genres)
+                        isEditing = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .font(.callout)
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let summary = item.summary {
+                        Text(summary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("No summary.")
+                            .foregroundStyle(.secondary)
+                    }
+                    if !item.genres.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(item.genres, id: \.self) { genre in
+                                Text(genre)
+                                    .font(.caption)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button("Edit") {
+                    summaryText = item.summary ?? ""
+                    genres = item.genres
+                    newGenresText = ""
+                    isEditing = true
+                }
+                .buttonStyle(.bordered)
+                .help("Edit the summary and genres")
+            }
+            .font(.callout)
+        }
+    }
+
+    /// Splits only what was typed. Saved genres are never split, since one may contain a comma.
+    private func addNewGenres() {
+        for name in newGenresText.split(separator: ",") {
+            let genre = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !genre.isEmpty, !genres.contains(where: { $0.caseInsensitiveCompare(genre) == .orderedSame }) else { continue }
+            genres.append(genre)
+        }
+        newGenresText = ""
     }
 }
 

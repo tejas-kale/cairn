@@ -144,6 +144,12 @@ public struct LinkResolver: Sendable {
         return .unknownLink(url: url, title: nil, imageURL: nil, description: nil)
     }
 
+    /// A web page's description, for a course that lacks a summary; nil when the page cannot be read.
+    public func pageDetails(at url: URL) async -> MetadataDetails? {
+        guard let html = await fetchOptionalHTML(from: url) else { return nil }
+        return MetadataDetails(summary: MetadataText.summary(OpenGraphParser.parse(html: html, baseURL: url).description))
+    }
+
     private func isDeepwellSite(_ host: String, siteLists: SiteLists) -> Bool {
         let domains = siteLists.video + siteLists.deepwellOnly
         return domains.contains { Self.matchesHost(host, domain: $0) }

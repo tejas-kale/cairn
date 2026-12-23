@@ -40,6 +40,10 @@ _Avoid_: Database, vault, collection
 Where an attempt or rating came from: entered in Cairn, or imported from Goodreads or IMDb.
 _Avoid_: Source (that means the link to a work's page online)
 
+**Duplicate**:
+A new item that is the same work as one in the library: a shared external ID, or the same type, title and year. Cairn does not add it and offers to open the existing item.
+_Avoid_: Copy, clash
+
 **Match**:
 The work in a metadata source (Open Library, TMDB, MusicBrainz or a podcast feed) that an item is tied to. A hand-entered item has no match.
 _Avoid_: Lookup result, link
@@ -132,6 +136,18 @@ _Avoid_: On hold
 **Dropped**:
 Given up. The attempt ends with the progress it reached, and the item can be queued again for a new attempt.
 _Avoid_: Abandoned, did not finish, DNF
+
+**Summary**:
+A short description of what an item is about, taken from its match or written by hand. It is kept apart from the user's notes.
+_Avoid_: Overview, blurb, synopsis
+
+**Genre**:
+A kind of work an item belongs to, such as drama or jazz, taken from its match or written by hand. An item can have several.
+_Avoid_: Category, tag (tags are the user's own labels)
+
+**Pick for me**:
+Three suggestions from the user's queued and paused items for how they say they feel, each with a reason. It never suggests works outside the library.
+_Avoid_: Recommendation, mood search
 
 **Reason added**:
 A short note saying where an item came from, such as who recommended it.

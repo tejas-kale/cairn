@@ -50,6 +50,18 @@ enum AddSheetMode: Identifiable, Hashable {
     }
 }
 
+/// What happened when the Add Item sheet asked for an item to be saved.
+enum AddOutcome: Equatable {
+    case added
+    case alreadyInLibrary(UUID)
+    case failed(String)
+}
+
+struct BackfillProgress: Equatable {
+    var processed: Int
+    var total: Int
+}
+
 struct ReviewListSheet: Identifiable, Hashable {
     let url: URL
     var id: String { url.path }
@@ -63,7 +75,10 @@ final class AppModel {
     }
 
     private(set) var phase: Phase = .opening
-    private(set) var snapshot = LibrarySnapshot(items: [], queueOrder: [], config: .default)
+    private(set) var snapshot = LibrarySnapshot(items: [], queueOrder: [], config: .default) {
+        didSet { cachedDuplicateIndex = nil }
+    }
+    @ObservationIgnored private var cachedDuplicateIndex: DuplicateIndex?
     /// Pieces from Clippings and Deepwell, merged (spec §8).
     private(set) var pieces: [Piece] = []
     /// Set in `init`, once `self` can be captured.
@@ -78,6 +93,9 @@ final class AppModel {
     var lookBackPath: [UUID] = []
     var activeAddSheet: AddSheetMode?
     var librarySearchText = ""
+    var showingMoodSheet = false
+    /// Set while summaries and genres are being fetched for existing items.
+    private(set) var backfillProgress: BackfillProgress?
     var activeReviewSheet: ReviewListSheet?
     /// The first-run guide while it is showing (spec §12.4); nil once finished or dismissed.
     private(set) var firstRunGuide: FirstRunGuide?
@@ -119,6 +137,9 @@ final class AppModel {
     /// Device preference key for "Show Today in the menu bar" (spec-v2 §8). On by default.
     /// Before the Settings redesign this key also meant "Open at login" (see `OpenAtLoginPreference`).
     static let showTodayInMenuBarKey = OpenAtLoginPreference.legacyShowTodayKey
+
+    /// Device preference key for the items the launch backfill has already looked up, or the user has edited.
+    private static let backfillTriedKey = "metadataBackfillTriedItemIDs"
 
     /// The menu bar Today view (spec-v2 §5), rebuilt when the library or the calendar changes.
     private(set) var today = TodaySnapshot.empty
@@ -525,6 +546,7 @@ final class AppModel {
                 }
                 Task { @MainActor [weak self] in
                     await self?.refreshStaleTMDBItems()
+                    await self?.backfillMetadata(retryingTried: false)
                 }
             }
         }
@@ -606,6 +628,117 @@ final class AppModel {
         }
     }
 
+    // MARK: - Summary and Genre Backfill
+
+    var itemsMissingDetails: [StoredItem] {
+        snapshot.items.filter { MetadataBackfill.needsBackfill($0.item) }
+    }
+
+    /// Fetches missing summaries and genres one item at a time, at each source's rate limit.
+    /// On launch, items a source had nothing for, or whose text the user edited, are skipped;
+    /// the Settings button tries every item again.
+    func backfillMetadata(retryingTried: Bool) async {
+        guard let libraryStore, backfillProgress == nil else { return }
+        let tried = Set(devicePreferences.stringArray(forKey: Self.backfillTriedKey) ?? [])
+        let pending = itemsMissingDetails.filter { stored in
+            (retryingTried || !tried.contains(stored.id.uuidString))
+                && (tmdbClient != nil || (stored.item.type != .film && stored.item.type != .series))
+        }
+        guard !pending.isEmpty else { return }
+
+        backfillProgress = BackfillProgress(processed: 0, total: pending.count)
+        defer { backfillProgress = nil }
+        var didUpdateAny = false
+        var failuresInARow: [ItemType: Int] = [:]
+
+        for (index, stored) in pending.enumerated() {
+            // Stop if the library moved. Give up on a type after several failures in a row: its source is unreachable.
+            guard self.libraryStore?.root == libraryStore.root else { break }
+            let type = stored.item.type
+            guard failuresInARow[type, default: 0] < 5 else { continue }
+            do {
+                // Courses and podcasts live on any host, and most have no interval of their own in the rate limiter.
+                if type == .course || type == .podcast {
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                let details = try await details(for: stored.item) ?? MetadataDetails()
+                failuresInARow[type] = 0
+                // Starts from the file as it is now. Nil means its match changed during the lookup, so these details are stale.
+                if let updated = try libraryStore.updateLatest(stored, transform: {
+                    $0 = MetadataBackfill.fill($0, with: details)
+                }) {
+                    replaceInSnapshot(updated)
+                    didUpdateAny = true
+                    markBackfillTried(stored.id)
+                }
+            } catch {
+                failuresInARow[type, default: 0] += 1
+            }
+            backfillProgress?.processed = index + 1
+        }
+        if didUpdateAny { refresh() }
+    }
+
+    private func details(for item: Item) async throws -> MetadataDetails? {
+        if item.type == .course {
+            guard let link = item.link else { return nil }
+            // A page that cannot be read counts as a failure, so it is tried again on the next launch.
+            guard let details = await linkResolver.pageDetails(at: link) else { throw URLError(.cannotLoadFromNetwork) }
+            return details
+        }
+        return try await searchCoordinator.details(type: item.type, ids: item.ids)
+    }
+
+    private func markBackfillTried(_ id: UUID) {
+        var tried = Set(devicePreferences.stringArray(forKey: Self.backfillTriedKey) ?? [])
+        tried.insert(id.uuidString)
+        devicePreferences.set(tried.sorted(), forKey: Self.backfillTriedKey)
+    }
+
+    private func replaceInSnapshot(_ stored: StoredItem) {
+        if let index = snapshot.items.firstIndex(where: { $0.id == stored.id }) {
+            snapshot.items[index] = stored
+        }
+    }
+
+    /// Saves a hand-edited summary and genre list. Empty text clears the field.
+    func setSummary(_ summary: String, genres: [String], for stored: StoredItem) {
+        let trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let saved = mutate(stored) { item in
+            item.summary = trimmed.isEmpty ? nil : trimmed
+            item.genres = genres
+        }
+        // A field cleared on purpose must stay empty after the next launch.
+        if saved { markBackfillTried(stored.id) }
+    }
+
+    // MARK: - Pick for Me
+
+    func moodPool(type: ItemType?, excluding excluded: Set<UUID>) -> [Item] {
+        MoodRanker.pool(
+            from: snapshot.items.map(\.item),
+            queueOrder: snapshot.queueOrder,
+            type: type,
+            excluding: excluded
+        )
+    }
+
+    // MARK: - Adding
+
+    /// Works already in the library, rebuilt only after the library changes.
+    var duplicateIndex: DuplicateIndex {
+        let items = snapshot.items
+        if let cachedDuplicateIndex { return cachedDuplicateIndex }
+        let index = DuplicateIndex(items: items.lazy.map(\.item))
+        cachedDuplicateIndex = index
+        return index
+    }
+
+    /// The library item that `candidate` would duplicate, if any.
+    func existingItem(for candidate: MatchCandidate) -> StoredItem? {
+        duplicateIndex.existingID(for: candidate.makeItem()).flatMap(item(for:))
+    }
+
     func searchMetadata(query: String, typeFilter: ItemType? = nil) async throws -> MetadataSearchResult {
         try await searchCoordinator.search(query: query, typeFilter: typeFilter)
     }
@@ -619,39 +752,72 @@ final class AppModel {
         title: String,
         imageURL: URL?,
         lessonsCount: Int?,
+        summary: String?,
         action: AddAction = .queue(.bottom)
-    ) async {
+    ) async -> AddOutcome {
         let candidate = MatchCandidate.course(
             url: url,
             title: title,
             imageURL: imageURL,
-            lessonsCount: lessonsCount
+            lessonsCount: lessonsCount,
+            summary: summary
         )
-        await addCandidate(candidate, action: action)
+        return await addCandidate(candidate, action: action)
     }
 
-    func addCandidate(_ candidate: MatchCandidate, action: AddAction = .queue(.bottom)) async {
-        guard let libraryStore = openLibraryStore() else { return }
+    func addCandidate(_ candidate: MatchCandidate, action: AddAction = .queue(.bottom)) async -> AddOutcome {
+        if let existing = existingItem(for: candidate) { return .alreadyInLibrary(existing.id) }
         do {
-            let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
-            prefetchCover(hydrated.coverURL)
-            var item = hydrated.makeItem(added: .today())
+            let ready = try await searchCoordinator.prepareForAdding(candidate)
+            let outcome = await saveNewItem(ready.makeItem(added: .today()), action: action)
+            if outcome == .added { prefetchCover(ready.coverURL) }
+            return outcome
+        } catch {
+            return addFailed(error)
+        }
+    }
+
+    /// Writes a new item unless the work is already in the library. The library is read again first, because iCloud
+    /// may have brought in an item since the snapshot was loaded. After that read there is no suspension before the
+    /// write, and the snapshot holds items added meanwhile, so two adds finishing together cannot both save one work.
+    private func saveNewItem(_ newItem: Item, action: AddAction) async -> AddOutcome {
+        guard let libraryStore = openLibraryStore() else {
+            return .failed(errorMessage ?? "The library is still opening.")
+        }
+        var item = newItem
+        do {
             try applyAddAction(action, to: &item)
-            try libraryStore.addItem(
+            let onDisk = try await Task.detached { try libraryStore.loadAll().items }.value
+            let index = DuplicateIndex(items: (onDisk + snapshot.items).lazy.map(\.item))
+            let stored = try libraryStore.addItem(
                 ItemDocument(item: item, body: ""),
-                queuePosition: queuePosition(for: action)
+                queuePosition: queuePosition(for: action),
+                duplicates: .check(index)
             )
+            snapshot.items.append(stored)
+            if let order = try? libraryStore.queueStore.load() { snapshot.queueOrder = order }
             errorMessage = nil
             refresh()
+            return .added
+        } catch let duplicate as DuplicateItemError {
+            // The existing item may not be in the snapshot yet.
+            refresh()
+            return .alreadyInLibrary(duplicate.existingID)
         } catch {
-            errorMessage = "Could not add item: \(error.localizedDescription)"
+            return addFailed(error)
         }
+    }
+
+    private func addFailed(_ error: Error) -> AddOutcome {
+        let message = "Could not add item: \(error.localizedDescription)"
+        errorMessage = message
+        return .failed(message)
     }
 
     func applyMatch(_ candidate: MatchCandidate, to existing: StoredItem) async {
         guard let libraryStore = openLibraryStore() else { return }
         do {
-            let hydrated = try await searchCoordinator.hydrateIfNeeded(candidate)
+            let hydrated = try await searchCoordinator.prepareForAdding(candidate)
             prefetchCover(hydrated.coverURL)
             let updatedItem = hydrated.applyingMatch(to: existing.item)
             let updatedDoc = ItemDocument(item: updatedItem, body: existing.document.body)
@@ -669,29 +835,18 @@ final class AppModel {
         year: Int?,
         creator: String?,
         action: AddAction = .queue(.bottom)
-    ) {
-        guard let libraryStore = openLibraryStore() else { return }
+    ) async -> AddOutcome {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanTitle.isEmpty else { return }
+        guard !cleanTitle.isEmpty else { return .failed("Enter a title.") }
         let cleanCreator = creator?.trimmingCharacters(in: .whitespacesAndNewlines)
-        var item = Item(
+        let item = Item(
             type: type,
             title: cleanTitle,
             creator: cleanCreator?.isEmpty == true ? nil : cleanCreator,
             year: year,
             added: .today()
         )
-        do {
-            try applyAddAction(action, to: &item)
-            try libraryStore.addItem(
-                ItemDocument(item: item, body: ""),
-                queuePosition: queuePosition(for: action)
-            )
-            errorMessage = nil
-            refresh()
-        } catch {
-            errorMessage = "Could not add item: \(error.localizedDescription)"
-        }
+        return await saveNewItem(item, action: action)
     }
 
     private func applyAddAction(_ action: AddAction, to item: inout Item) throws {

@@ -19,6 +19,13 @@ struct SearchAddSheet: View {
     @State private var searchError: String?
     @State private var showingHandEntry = false
     @State private var isApplyingSelection = false
+    /// Rows added, or being added, while this sheet has been open, by candidate ID.
+    @State private var rowStates: [String: AddRowState] = [:]
+    @State private var addedCount = 0
+    @State private var isSavingHandEntry = false
+    @State private var addError: String?
+    /// Title of the last item added by hand, shown until the next title is typed.
+    @State private var lastHandAddedTitle: String?
     /// Limits title searches to one type; nil searches every source.
     @State private var categoryFilter: ItemType?
 
@@ -40,6 +47,7 @@ struct SearchAddSheet: View {
 
     @State private var searchTask: Task<Void, Never>?
     @FocusState private var searchFocused: Bool
+    @FocusState private var handTitleFocused: Bool
 
     init(model: AppModel, mode: AddSheetMode) {
         self.model = model
@@ -65,11 +73,6 @@ struct SearchAddSheet: View {
         return false
     }
 
-    private var isSendToDeepwell: Bool {
-        if case .sendToDeepwell = linkResolution { return true }
-        return false
-    }
-
     private var sheetTitle: String {
         switch mode {
         case .add: "Add Item"
@@ -88,7 +91,40 @@ struct SearchAddSheet: View {
         let hasTitle = !handTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let trimmedYear = handYearText.trimmingCharacters(in: .whitespacesAndNewlines)
         let validYear = trimmedYear.isEmpty || Int(trimmedYear) != nil
-        return hasTitle && validYear
+        return hasTitle && validYear && handDuplicate == nil
+    }
+
+    private var isSaving: Bool {
+        rowStates.values.contains(.saving) || isSavingHandEntry
+    }
+
+    /// The library item that this hand entry would duplicate; adding is blocked while there is one.
+    private var handDuplicate: StoredItem? {
+        let title = handTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        return model.duplicateIndex
+            .existingID(for: Item(type: handType, title: title, year: parsedHandYear))
+            .flatMap(model.item(for:))
+    }
+
+    /// With the year left blank, an item with the same title that may or may not be the same work.
+    private var handSameTitle: StoredItem? {
+        guard handDuplicate == nil, handYearText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !handTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return model.duplicateIndex.sameTitleID(type: handType, title: handTitle).flatMap(model.item(for:))
+    }
+
+    private func rowState(for candidate: MatchCandidate) -> AddRowState {
+        guard existingItem == nil else { return isApplyingSelection ? .saving : .ready }
+        if let state = rowStates[candidate.id] { return state }
+        if let existing = model.existingItem(for: candidate) { return .inLibrary(existing.id) }
+        return .ready
+    }
+
+    private func openExisting(_ id: UUID) {
+        searchTask?.cancel()
+        dismiss()
+        model.openSearchResult(id: id)
     }
 
     private var showBookFormatPicker: Bool {
@@ -128,7 +164,7 @@ struct SearchAddSheet: View {
                 Text(sheetTitle)
                     .font(.title2.weight(.semibold))
                 Spacer()
-                if isSearching || isApplyingSelection {
+                if isSearching || isApplyingSelection || isSaving {
                     ProgressView()
                         .controlSize(.small)
                 }
@@ -170,11 +206,11 @@ struct SearchAddSheet: View {
                 .help("Search only one category")
             }
 
-            if let searchError {
+            if let message = searchError ?? addError {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                    Text(searchError)
+                    Text(message)
                         .font(.callout)
                     Spacer()
                 }
@@ -214,7 +250,13 @@ struct SearchAddSheet: View {
 
                 Spacer()
 
-                Button(isSendToDeepwell ? "Done" : "Cancel") {
+                if addedCount > 0 {
+                    Text(addedCount == 1 ? "1 item added" : "\(addedCount) items added")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+
+                Button(existingItem == nil ? "Done" : "Cancel") {
                     searchTask?.cancel()
                     dismiss()
                 }
@@ -222,17 +264,10 @@ struct SearchAddSheet: View {
 
                 if showingHandEntry && existingItem == nil {
                     Button(handSubmitTitle) {
-                        model.addItemByHand(
-                            type: handType,
-                            title: handTitle,
-                            year: parsedHandYear,
-                            creator: handCreator,
-                            action: selectedAddAction
-                        )
-                        dismiss()
+                        submitHandEntry()
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!canSubmitHandEntry)
+                    .disabled(!canSubmitHandEntry || isSavingHandEntry)
                 }
             }
         }
@@ -252,6 +287,9 @@ struct SearchAddSheet: View {
             } else {
                 triggerSearch(immediate: false)
             }
+        }
+        .onChange(of: handTitle) { _, newValue in
+            if !newValue.isEmpty { lastHandAddedTitle = nil }
         }
         .onChange(of: categoryFilter) { _, newValue in
             if let newValue { handType = newValue }
@@ -289,9 +327,16 @@ struct SearchAddSheet: View {
                 courseTitle: $courseTitle,
                 lessonsText: $courseLessonsText,
                 submitTitle: "Add as course",
-                isSubmitting: isApplyingSelection
+                state: courseState(url: url, imageURL: imageURL),
+                onOpen: openExisting
             ) { resolvedTitle, lessonsCount in
-                addAsCourse(url: url, title: resolvedTitle, imageURL: imageURL, lessonsCount: lessonsCount)
+                addAsCourse(
+                    url: url,
+                    title: resolvedTitle,
+                    imageURL: imageURL,
+                    lessonsCount: lessonsCount,
+                    summary: description
+                )
             }
 
         case .directWork, .candidates, .none:
@@ -336,7 +381,9 @@ struct SearchAddSheet: View {
                     CandidateRow(
                         candidate: candidate,
                         coverCache: model.coverCache,
-                        actionTitle: existingItem == nil ? "Add" : "Match"
+                        actionTitle: existingItem == nil ? "Add" : "Match",
+                        state: rowState(for: candidate),
+                        onOpen: openExisting
                     ) {
                         selectCandidate(candidate)
                     }
@@ -359,11 +406,75 @@ struct SearchAddSheet: View {
                 }
             }
             TextField("Title", text: $handTitle)
+                .focused($handTitleFocused)
             TextField("Creator (optional)", text: $handCreator)
             TextField("Year (optional)", text: $handYearText)
+            handEntryNotice
         }
+        .disabled(isSavingHandEntry)
         .formStyle(.grouped)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var handEntryNotice: some View {
+        if let existing = handDuplicate {
+            libraryNotice("Already in your library", existing)
+        } else if let existing = handSameTitle {
+            libraryNotice("Same title in your library. Add a year if this is a different work", existing)
+        } else if let lastHandAddedTitle {
+            Label("Added “\(lastHandAddedTitle)”", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        }
+    }
+
+    private func libraryNotice(_ message: String, _ existing: StoredItem) -> some View {
+        let year = existing.item.year.map { ", \($0)" } ?? ""
+        return HStack {
+            Label("\(message) (\(existing.item.type.displayName)\(year)).", systemImage: "books.vertical")
+            Spacer()
+            Button("Open") { openExisting(existing.id) }
+                .controlSize(.small)
+        }
+    }
+
+    private func submitHandEntry() {
+        guard !isSavingHandEntry else { return }
+        isSavingHandEntry = true
+        let title = handTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            let outcome = await model.addItemByHand(
+                type: handType,
+                title: title,
+                year: parsedHandYear,
+                creator: handCreator,
+                action: selectedAddAction
+            )
+            isSavingHandEntry = false
+            guard record(outcome) else { return }
+            lastHandAddedTitle = title
+            handTitle = ""
+            handCreator = ""
+            handYearText = ""
+            handTitleFocused = true
+        }
+    }
+
+    /// Notes an add for the counter and error line; returns whether the item was saved.
+    @discardableResult
+    private func record(_ outcome: AddOutcome) -> Bool {
+        switch outcome {
+        case .added:
+            addedCount += 1
+            addError = nil
+            return true
+        case .alreadyInLibrary:
+            addError = nil
+            return false
+        case .failed(let message):
+            addError = message
+            return false
+        }
     }
 
     private func clearQueryState() {
@@ -431,6 +542,7 @@ struct SearchAddSheet: View {
                     hasSearched = true
                     switch result {
                     case .directMatch(let candidate):
+                        candidates = [candidate]
                         selectCandidate(candidate)
                     case .candidates(let list):
                         candidates = list
@@ -453,9 +565,8 @@ struct SearchAddSheet: View {
     private func handleLinkResolution(_ resolution: LinkResolution) {
         switch resolution {
         case .directWork(let candidate):
-            if isSharedURLMode {
-                candidates = [candidate]
-            } else {
+            candidates = [candidate]
+            if !isSharedURLMode {
                 selectCandidate(candidate)
             }
         case .candidates(let list):
@@ -475,39 +586,59 @@ struct SearchAddSheet: View {
         }
     }
 
+    /// Adds in the background and keeps the sheet open, or applies the match and closes for "Look up again".
     private func selectCandidate(_ candidate: MatchCandidate) {
+        if let existing = existingItem {
+            applyMatch(candidate, to: existing)
+            return
+        }
+        guard rowState(for: candidate) == .ready else { return }
+        let action = selectedAddAction
+        add(rowID: candidate.id) { await model.addCandidate(candidate, action: action) }
+    }
+
+    private func applyMatch(_ candidate: MatchCandidate, to existing: StoredItem) {
         guard !isApplyingSelection else { return }
         isApplyingSelection = true
         searchTask?.cancel()
         Task {
-            if let existing = existingItem {
-                await model.applyMatch(candidate, to: existing)
-            } else {
-                await model.addCandidate(candidate, action: selectedAddAction)
-            }
-            await MainActor.run {
-                isApplyingSelection = false
-                dismiss()
+            await model.applyMatch(candidate, to: existing)
+            isApplyingSelection = false
+            dismiss()
+        }
+    }
+
+    private func add(rowID: String, save: @escaping @MainActor () async -> AddOutcome) {
+        rowStates[rowID] = .saving
+        Task { @MainActor in
+            let outcome = await save()
+            record(outcome)
+            switch outcome {
+            case .added: rowStates[rowID] = .added
+            // The lookup can turn up an ID that the search result did not carry.
+            case .alreadyInLibrary(let id): rowStates[rowID] = .inLibrary(id)
+            case .failed: rowStates[rowID] = nil
             }
         }
     }
 
-    private func addAsCourse(url: URL, title: String, imageURL: URL?, lessonsCount: Int?) {
-        guard !isApplyingSelection else { return }
-        isApplyingSelection = true
-        searchTask?.cancel()
-        Task {
+    private func courseState(url: URL, imageURL: URL?) -> AddRowState {
+        if let state = rowStates[url.absoluteString] { return state }
+        let candidate = MatchCandidate.course(url: url, title: courseTitle, imageURL: imageURL)
+        return model.existingItem(for: candidate).map { .inLibrary($0.id) } ?? .ready
+    }
+
+    private func addAsCourse(url: URL, title: String, imageURL: URL?, lessonsCount: Int?, summary: String?) {
+        let action = selectedAddAction
+        add(rowID: url.absoluteString) {
             await model.addCourse(
                 url: url,
                 title: title,
                 imageURL: imageURL,
                 lessonsCount: lessonsCount,
-                action: selectedAddAction
+                summary: summary,
+                action: action
             )
-            await MainActor.run {
-                isApplyingSelection = false
-                dismiss()
-            }
         }
     }
 }

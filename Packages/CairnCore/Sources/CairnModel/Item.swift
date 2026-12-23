@@ -473,6 +473,9 @@ public struct Item: Hashable, Sendable {
     public var added: CalendarDate
     public var reasonAdded: String?
     public var tags: [String]
+    /// What the work is about, from its metadata source or written by hand.
+    public var summary: String?
+    public var genres: [String]
     public var link: URL?
     public var queued: Bool
     public var deadline: Deadline?
@@ -495,6 +498,8 @@ public struct Item: Hashable, Sendable {
         added: CalendarDate = .today(),
         reasonAdded: String? = nil,
         tags: [String] = [],
+        summary: String? = nil,
+        genres: [String] = [],
         link: URL? = nil,
         queued: Bool = false,
         deadline: Deadline? = nil,
@@ -515,6 +520,8 @@ public struct Item: Hashable, Sendable {
         self.added = added
         self.reasonAdded = reasonAdded
         self.tags = tags
+        self.summary = summary
+        self.genres = genres
         self.link = link
         self.queued = queued
         self.deadline = deadline

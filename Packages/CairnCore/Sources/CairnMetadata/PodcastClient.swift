@@ -64,7 +64,9 @@ public struct PodcastClient: MetadataSource, Sendable {
             coverURL: metadata.coverURL,
             matchSource: id,
             needsLookup: false,
-            boundedRun: metadata.boundedRun
+            boundedRun: metadata.boundedRun,
+            summary: MetadataText.summary(metadata.summary),
+            genres: MetadataText.genres(metadata.categories)
         )
     }
 
@@ -130,6 +132,7 @@ public struct PodcastClient: MetadataSource, Sendable {
         let collectionName: String?
         let artistName: String?
         let feedUrl: String?
+        let genres: [String]?
     }
 
     private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
@@ -162,7 +165,9 @@ public struct PodcastClient: MetadataSource, Sendable {
             link: feedURL,
             coverURL: nil,
             matchSource: id,
-            needsLookup: true
+            needsLookup: true,
+            // Apple lists "Podcasts" as a genre of every show.
+            genres: MetadataText.genres((doc.genres ?? []).filter { $0 != "Podcasts" })
         )
     }
 

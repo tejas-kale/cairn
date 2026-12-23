@@ -51,6 +51,11 @@ struct CairnApp: App {
                 }
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(model.phase == .opening)
+                Button("Pick for Me…") {
+                    model.showingMoodSheet = true
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(model.phase == .opening)
             }
             CommandGroup(replacing: .importExport) {
                 Button("Import Goodreads CSV…") {

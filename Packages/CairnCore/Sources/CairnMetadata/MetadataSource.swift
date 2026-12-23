@@ -17,6 +17,8 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
     /// Episodes in each season, for a TMDB series (issue #63).
     public var seasonEpisodeCounts: [Int: Int]
     public var refreshed: CalendarDate?
+    public var summary: String?
+    public var genres: [String]
 
     public init(
         type: ItemType,
@@ -31,7 +33,9 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
         needsLookup: Bool = false,
         boundedRun: Bool? = nil,
         seasonEpisodeCounts: [Int: Int] = [:],
-        refreshed: CalendarDate? = nil
+        refreshed: CalendarDate? = nil,
+        summary: String? = nil,
+        genres: [String] = []
     ) {
         self.type = type
         self.title = title
@@ -46,6 +50,8 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
         self.boundedRun = boundedRun
         self.seasonEpisodeCounts = seasonEpisodeCounts
         self.refreshed = refreshed
+        self.summary = summary
+        self.genres = genres
     }
 
     public var id: String {
@@ -78,6 +84,8 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
             added: added,
             reasonAdded: reasonAdded,
             tags: tags,
+            summary: summary,
+            genres: genres,
             link: link,
             queued: queued
         )
@@ -98,6 +106,9 @@ public struct MatchCandidate: Identifiable, Hashable, Sendable {
         }
         updated.refreshed = resolvedRefreshed(defaultDate: .today()) ?? existing.refreshed
         updated.link = link ?? existing.link
+        // Matches are refreshed every few months, so what the user already has wins over the source.
+        updated.summary = existing.summary ?? summary
+        if existing.genres.isEmpty { updated.genres = genres }
         return updated
     }
 
@@ -128,6 +139,8 @@ public protocol MetadataSource: Sendable {
     func lookup(id: String) async throws -> MatchCandidate?
     func lookup(candidate: MatchCandidate) async throws -> MatchCandidate?
     func resolve(query: String) async throws -> MetadataSearchResult
+    /// Summary and genres for the work with these external IDs, or nil when the source does not know it.
+    func details(type: ItemType, ids: [String: String]) async throws -> MetadataDetails?
 }
 
 extension MetadataSource {
@@ -143,6 +156,11 @@ extension MetadataSource {
             }
         }
         return nil
+    }
+
+    public func details(type: ItemType, ids: [String: String]) async throws -> MetadataDetails? {
+        let stub = MatchCandidate(type: type, title: "", ids: ids, matchSource: id, needsLookup: true)
+        return try await lookup(candidate: stub).map { MetadataDetails(summary: $0.summary, genres: $0.genres) }
     }
 }
 
@@ -205,5 +223,27 @@ public actor MetadataSearchCoordinator {
             return candidate
         }
         return try await source.lookup(candidate: candidate) ?? candidate
+    }
+
+    /// Hydrates a chosen candidate and fetches its summary and genres. A failure to fetch only those two
+    /// does not stop the item from being added; the backfill tries again later.
+    public func prepareForAdding(_ candidate: MatchCandidate) async throws -> MatchCandidate {
+        var ready = try await hydrateIfNeeded(candidate)
+        ready.summary = ready.summary ?? candidate.summary
+        if ready.genres.isEmpty { ready.genres = candidate.genres }
+        // A candidate that was just hydrated already has everything its source holds.
+        if !candidate.needsLookup,
+           MetadataBackfill.isIncomplete(type: ready.type, summary: ready.summary, genres: ready.genres),
+           let details = try? await details(type: ready.type, ids: ready.ids) {
+            ready.summary = ready.summary ?? details.summary
+            if ready.genres.isEmpty { ready.genres = details.genres }
+        }
+        return ready
+    }
+
+    /// Summary and genres from the source that covers `type`.
+    public func details(type: ItemType, ids: [String: String]) async throws -> MetadataDetails? {
+        guard let source = sources.first(where: { $0.supportedTypes.contains(type) }) else { return nil }
+        return try await source.details(type: type, ids: ids)
     }
 }
