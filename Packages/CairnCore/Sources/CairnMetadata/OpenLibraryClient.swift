@@ -78,6 +78,36 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         return try await fetchWork(olid: olid)
     }
 
+    /// Reads the work record only, so a book costs one request, or two when only an edition or ISBN is known.
+    public func details(type: ItemType, ids: [String: String]) async throws -> MetadataDetails? {
+        var workOLID = ids["open_library"].flatMap { Self.extractOLID(from: $0) }
+        if workOLID == nil || workOLID?.uppercased().hasSuffix("M") == true {
+            let path: String
+            if let editionOLID = workOLID {
+                path = "books/\(editionOLID.uppercased())"
+            } else if let isbn = ids["isbn13"].flatMap({ Self.detectISBN($0) }) {
+                path = "isbn/\(isbn)"
+            } else {
+                return nil
+            }
+            guard let url = URL(string: "https://openlibrary.org/\(path).json") else {
+                throw MetadataError.invalidURL(path)
+            }
+            guard let data = try await getOptionalData(from: url) else { return nil }
+            workOLID = try decode(EditionDoc.self, from: data).works?.compactMap { Self.extractOLID(from: $0.key) }.first
+        }
+        guard let workOLID else { return nil }
+        guard let url = URL(string: "https://openlibrary.org/works/\(workOLID).json") else {
+            throw MetadataError.invalidURL(workOLID)
+        }
+        guard let data = try await getOptionalData(from: url) else { return nil }
+        let work = try decode(WorkDoc.self, from: data)
+        return MetadataDetails(
+            summary: MetadataText.summary(work.description?.value),
+            genres: MetadataText.genres(fromOpenLibrarySubjects: work.subjects ?? [])
+        )
+    }
+
     // MARK: - ISBN Detection
 
     /// Detects and normalizes a valid ISBN-10 or ISBN-13 (stripping spaces and hyphens).
@@ -278,7 +308,9 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             link: link,
             coverURL: coverURL,
             matchSource: id,
-            needsLookup: false
+            needsLookup: false,
+            summary: work?.summary,
+            genres: work?.genres ?? []
         )
     }
 
@@ -317,7 +349,9 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             link: URL(string: "https://openlibrary.org/works/\(olid)"),
             coverURL: coverURL,
             matchSource: id,
-            needsLookup: false
+            needsLookup: false,
+            summary: MetadataText.summary(work.description?.value),
+            genres: MetadataText.genres(fromOpenLibrarySubjects: work.subjects ?? [])
         )
     }
 
@@ -392,6 +426,21 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         let works: [KeyRef]?
     }
 
+    /// Open Library writes descriptions either as a string or as `{"type": …, "value": …}`.
+    private struct TextValue: Decodable {
+        let value: String?
+
+        private enum CodingKeys: String, CodingKey { case value }
+
+        init(from decoder: Decoder) throws {
+            if let text = try? decoder.singleValueContainer().decode(String.self) {
+                value = text
+            } else {
+                value = try? decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .value)
+            }
+        }
+    }
+
     private struct WorkDoc: Decodable {
         struct AuthorEntry: Decodable {
             struct AuthorRef: Decodable {
@@ -404,6 +453,8 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         let first_publish_date: String?
         let covers: [Int]?
         let authors: [AuthorEntry]?
+        let description: TextValue?
+        let subjects: [String]?
     }
 
     private struct AuthorDoc: Decodable {

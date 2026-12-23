@@ -8,6 +8,8 @@ public struct PodcastFeedMetadata: Hashable, Sendable {
     public var coverURL: URL?
     public var link: URL?
     public var boundedRun: Bool?
+    public var summary: String?
+    public var categories: [String]
 
     public init(
         title: String,
@@ -15,7 +17,9 @@ public struct PodcastFeedMetadata: Hashable, Sendable {
         episodeCount: Int = 0,
         coverURL: URL? = nil,
         link: URL? = nil,
-        boundedRun: Bool? = nil
+        boundedRun: Bool? = nil,
+        summary: String? = nil,
+        categories: [String] = []
     ) {
         self.title = title
         self.creator = creator
@@ -23,6 +27,8 @@ public struct PodcastFeedMetadata: Hashable, Sendable {
         self.coverURL = coverURL
         self.link = link
         self.boundedRun = boundedRun
+        self.summary = summary
+        self.categories = categories
     }
 }
 
@@ -59,6 +65,9 @@ private final class RSSFeedParserDelegate: NSObject, XMLParserDelegate {
     private var itunesType: String?
     private var itunesComplete: String?
     private var episodeCount = 0
+    private var channelDescription: String?
+    private var itunesSummary: String?
+    private var categories: [String] = []
 
     private var isDirectlyInChannel: Bool {
         elementStack.count >= 2 && elementStack[elementStack.count - 2] == "channel"
@@ -86,6 +95,10 @@ private final class RSSFeedParserDelegate: NSObject, XMLParserDelegate {
             sawChannel = true
         } else if tag == "item", isDirectlyInChannel {
             episodeCount += 1
+        } else if tag == "itunes:category", !elementStack.contains("item") {
+            if let name = attributeDict.first(where: { $0.key.lowercased() == "text" })?.value {
+                categories.append(name)
+            }
         } else if tag == "itunes:image", isDirectlyInChannel {
             if let href = attributeDict.first(where: { $0.key.lowercased() == "href" })?.value {
                 let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -126,6 +139,10 @@ private final class RSSFeedParserDelegate: NSObject, XMLParserDelegate {
                     if channelTitle == nil { channelTitle = trimmed }
                 case "link":
                     if channelLink == nil { channelLink = trimmed }
+                case "description":
+                    if channelDescription == nil { channelDescription = trimmed }
+                case "itunes:summary":
+                    if itunesSummary == nil { itunesSummary = trimmed }
                 case "itunes:author":
                     if itunesAuthor == nil { itunesAuthor = trimmed }
                 case "author":
@@ -175,7 +192,9 @@ private final class RSSFeedParserDelegate: NSObject, XMLParserDelegate {
             episodeCount: episodeCount,
             coverURL: coverURL,
             link: link,
-            boundedRun: boundedRun
+            boundedRun: boundedRun,
+            summary: channelDescription ?? itunesSummary,
+            categories: categories
         )
     }
 }

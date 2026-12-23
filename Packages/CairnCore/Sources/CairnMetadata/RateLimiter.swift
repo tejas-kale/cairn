@@ -13,10 +13,14 @@ public actor RateLimiter {
     /// Minimum spacing for iTunes Search API (~19 req/min, under the ~20 req/min limit).
     public static let defaultITunesInterval: Duration = .milliseconds(3100)
 
+    /// Minimum spacing for TMDB (20 req/s, under its ~40 req/s limit), so a backfill cannot flood it.
+    public static let defaultTMDBInterval: Duration = .milliseconds(50)
+
     public static let defaultMinimumIntervalsByHost: [String: Duration] = [
         "openlibrary.org": defaultOpenLibraryInterval,
         "musicbrainz.org": defaultMusicBrainzInterval,
         "itunes.apple.com": defaultITunesInterval,
+        "api.themoviedb.org": defaultTMDBInterval,
     ]
 
     private var nextAllowedByHost: [String: ContinuousClock.Instant] = [:]
