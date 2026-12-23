@@ -58,6 +58,8 @@ enum MetadataText {
         replace(#"</(p|div|li|h[1-6])>"#, with: "\n\n")
         replace(#"</?[a-z][^>]*>"#, with: "")
         text = OpenGraphParser.decodeHTMLEntities(text)
+        replace(#"\*+(?=\S)([^*\n]+?)(?<=\S)\*+"#, with: "$1")
+        replace(#"\*\*"#, with: "")
         // Open Library: everything after a rule lists other editions; "([source][1])" and "[1]: url" are citations.
         replace(#"\n\s*-{4,}[\s\S]*$"#, with: "")
         replace(#"\(?\[[^\]\n]*\]\[\d+\]\)?"#, with: "")
@@ -75,7 +77,7 @@ enum MetadataText {
         var result: [String] = []
         for name in raw {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let first = trimmed.first, seen.insert(trimmed.lowercased()).inserted else { continue }
+            guard let first = trimmed.first, seen.insert(trimmed.normalizedForMatching).inserted else { continue }
             result.append(first.uppercased() + trimmed.dropFirst())
             if result.count == maximumGenres { break }
         }
@@ -85,13 +87,17 @@ enum MetadataText {
     private static let subjectNoise = [
         "accessible book", "protected daisy", "in library", "large type", "new york times", "bestseller",
         "reading level", "open library", "staff pick", "translation", "imaginary", "fictitious", "internet archive",
-        "overdrive", "literature",
+        "overdrive", "literature", "award", " in fiction",
     ]
     private static let genericSubjectParts: Set<String> = ["fiction", "general", "nonfiction", "non-fiction", "juvenile fiction", "juvenile nonfiction"]
 
     /// Open Library subjects mix genres with places, awards and catalogue headings. Keeps short genre-like ones,
     /// taking the specific part of headings such as "Fiction, science fiction, general".
     static func genres(fromOpenLibrarySubjects subjects: [String]) -> [String] {
+        // Some works label their genres, such as "genre:fantasy"; those are better than any guess.
+        let labelled = subjects.filter { $0.lowercased().hasPrefix("genre:") }.map { String($0.dropFirst("genre:".count)) }
+        if !labelled.isEmpty { return genres(labelled) }
+
         var kept: [String] = []
         for subject in subjects {
             let lower = subject.lowercased()

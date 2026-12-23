@@ -56,6 +56,15 @@ final class SummaryAndGenreExtractionTests: XCTestCase {
         XCTAssertNil(unknown)
     }
 
+    func testOpenLibraryDetailsFollowAMergedWork() async throws {
+        let client = OpenLibraryClient(fetcher: fetcher([
+            "/works/OL893415W.json": #"{"key":"/works/OL893415W","type":{"key":"/type/redirect"},"location":"/works/OL893414W"}"#,
+            "/works/OL893414W.json": #"{"title":"Dune","description":"Desert planet.","subjects":["Ecology"]}"#,
+        ]), rateLimiter: noWait)
+        let details = try await client.details(type: .book, ids: ["open_library": "OL893415W"])
+        XCTAssertEqual(details, MetadataDetails(summary: "Desert planet.", genres: ["Ecology"]))
+    }
+
     func testOpenLibrarySubjectsAreCleanedDeduplicatedAndCappedAtFive() {
         XCTAssertEqual(MetadataText.genres(fromOpenLibrarySubjects: [
             "Accessible book", "Protected DAISY", "New York Times bestseller", "Large type books",
@@ -65,6 +74,22 @@ final class SummaryAndGenreExtractionTests: XCTestCase {
         ]), ["Fantasy", "Science fiction", "Mystery", "Adventure", "Ecology"])
         XCTAssertEqual(MetadataText.genres(fromOpenLibrarySubjects: ["Fiction", "Fiction, general"]), ["Fiction"])
         XCTAssertEqual(MetadataText.genres(fromOpenLibrarySubjects: []), [])
+    }
+
+    /// Subjects as Open Library returned them for Dune and Piranesi in December 2026.
+    func testRealOpenLibrarySubjects() {
+        XCTAssertEqual(MetadataText.genres(fromOpenLibrarySubjects: [
+            "Dune (Imaginary place)", "Fiction", "Fiction, science fiction, general", "New York Times reviewed",
+            "Science fiction", "Science-fiction", "American literature", "award:nebula_award=novel", "Hugo Award Winner",
+            "Long Now Manual for Civilization", "Ecology", "Fantasy fiction", "Witches in fiction",
+        ]), ["Science fiction", "Ecology", "Fantasy fiction"])
+        XCTAssertEqual(MetadataText.genres(fromOpenLibrarySubjects: [
+            "form:novel", "genre:fantasy", "English literature", "Labyrinths", "Fiction", "Dwellings", "Dead",
+        ]), ["Fantasy"])
+    }
+
+    func testMarkdownEmphasisIsRemovedFromSummaries() {
+        XCTAssertEqual(MetadataText.summary("**From the *New York Times* author**, 2 * 3 rooms"), "From the New York Times author, 2 * 3 rooms")
     }
 
     // MARK: - MusicBrainz

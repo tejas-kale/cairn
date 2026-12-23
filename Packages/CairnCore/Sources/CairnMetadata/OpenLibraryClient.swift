@@ -96,16 +96,23 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
             guard let data = try await getOptionalData(from: url) else { return nil }
             workOLID = try decode(EditionDoc.self, from: data).works?.compactMap { Self.extractOLID(from: $0.key) }.first
         }
-        guard let workOLID else { return nil }
-        guard let url = URL(string: "https://openlibrary.org/works/\(workOLID).json") else {
-            throw MetadataError.invalidURL(workOLID)
+        guard let workOLID, var work = try await fetchWorkDoc(olid: workOLID) else { return nil }
+        // A work merged into another answers 200 with only the new location.
+        if let target = Self.extractOLID(from: work.location), let merged = try await fetchWorkDoc(olid: target) {
+            work = merged
         }
-        guard let data = try await getOptionalData(from: url) else { return nil }
-        let work = try decode(WorkDoc.self, from: data)
         return MetadataDetails(
             summary: MetadataText.summary(work.description?.value),
             genres: MetadataText.genres(fromOpenLibrarySubjects: work.subjects ?? [])
         )
+    }
+
+    private func fetchWorkDoc(olid: String) async throws -> WorkDoc? {
+        guard let url = URL(string: "https://openlibrary.org/works/\(olid).json") else {
+            throw MetadataError.invalidURL(olid)
+        }
+        guard let data = try await getOptionalData(from: url) else { return nil }
+        return try decode(WorkDoc.self, from: data)
     }
 
     // MARK: - ISBN Detection
@@ -453,6 +460,7 @@ public struct OpenLibraryClient: MetadataSource, Sendable {
         let first_publish_date: String?
         let covers: [Int]?
         let authors: [AuthorEntry]?
+        let location: String?
         let description: TextValue?
         let subjects: [String]?
     }
