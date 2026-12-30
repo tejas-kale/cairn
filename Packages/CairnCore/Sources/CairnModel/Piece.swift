@@ -28,13 +28,6 @@ public enum PieceOrigin: Hashable, Codable, Sendable {
         }
     }
 
-    public var sourceName: String {
-        switch self {
-        case .clippings: "Clippings"
-        case .deepwell: "Deepwell"
-        }
-    }
-
     public var isClippings: Bool {
         if case .clippings = self { return true }
         return false
@@ -62,10 +55,8 @@ public struct Piece: Identifiable, Hashable, Codable, Sendable {
     /// The preferred source: Deepwell when the piece is in both.
     public var origin: PieceOrigin { origins[0] }
 
-    /// The sources' names for display, such as "Deepwell, Clippings".
-    public var sourceNames: String {
-        origins.map(\.sourceName).joined(separator: ", ")
-    }
+    /// The site's name for display, such as "YouTube", or its domain when the site is unrecognised.
+    public var siteName: String { SiteHost.displayName(for: site) }
 
     public init(
         id: String,
