@@ -9,7 +9,7 @@ struct LookbackView: View {
     @Bindable var model: AppModel
 
     @State private var filter: LookbackFilter = LookbackFilter()
-    @State private var selection: LookbackSelection = .day(.today())
+    @State private var selectionState = LookbackSelectionState(selection: .day(.today()))
     @State private var showingFilterPopover = false
 
     private var today: CalendarDate { .today() }
@@ -63,8 +63,8 @@ struct LookbackView: View {
 
                                 monthsGrid(for: yearData)
 
-                                if yearData.totalUndatedCount > 0 {
-                                    undatedNoteBanner(count: yearData.totalUndatedCount)
+                                if selectionState.shouldShowUndatedBanner(undatedCount: yearData.totalUndatedCount) {
+                                    undatedNoteBanner(for: yearData)
                                 }
 
                                 Divider()
@@ -162,7 +162,7 @@ struct LookbackView: View {
                 filter: filter,
                 today: today
             )
-            selection = nextYearData.defaultSelection
+            selectionState.resetForYear(nextYearData.defaultSelection)
         }
     }
 
@@ -175,28 +175,29 @@ struct LookbackView: View {
             ForEach(yearData.months) { month in
                 MonthCalendarCard(
                     month: month,
-                    selection: selection,
+                    selection: selectionState.selection,
                     onSelectMonth: {
-                        selection = .month(year: month.year, month: month.month)
+                        selectionState.select(.month(year: month.year, month: month.month))
                     },
                     onSelectDay: { date in
-                        selection = .day(date)
+                        selectionState.select(.day(date))
                     }
                 )
             }
         }
     }
 
-    private func undatedNoteBanner(count: Int) -> some View {
-        HStack(spacing: 8) {
+    private func undatedNoteBanner(for yearData: LookbackYearData) -> some View {
+        let count = yearData.totalUndatedCount
+        return HStack(spacing: 8) {
             Image(systemName: "calendar.badge.exclamationmark")
                 .foregroundStyle(.secondary)
             Text("\(count) undated \(count == 1 ? "finish" : "finishes")")
                 .font(.callout.weight(.medium))
             Text("·")
                 .foregroundStyle(.secondary)
-            Button("Show them") {
-                selection = .undated
+            Button(selectionState.undatedToggleLabel) {
+                selectionState.toggleUndated(for: yearData)
             }
             .buttonStyle(.link)
             .font(.callout)
@@ -209,7 +210,7 @@ struct LookbackView: View {
 
     @ViewBuilder
     private func detailSection(for yearData: LookbackYearData) -> some View {
-        switch selection {
+        switch selectionState.selection {
         case .day(let date):
             let dayData = yearData.day(date)
             let monthData = yearData.month(date.month)
