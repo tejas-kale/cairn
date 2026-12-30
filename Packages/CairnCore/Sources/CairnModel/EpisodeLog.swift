@@ -178,9 +178,14 @@ public struct SeriesFinishOffer: Identifiable, Hashable, Sendable {
 }
 
 extension CalendarDate {
-    /// Day and short month in the user's locale, such as "18 Dec".
+    /// Include the year for dates outside the current year.
     public var shortDisplay: String {
+        shortDisplay(relativeTo: .today())
+    }
+
+    public func shortDisplay(relativeTo today: CalendarDate) -> String {
         guard let date = date() else { return isoString }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+        let style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        return date.formatted(year == today.year ? style : style.year())
     }
 }
