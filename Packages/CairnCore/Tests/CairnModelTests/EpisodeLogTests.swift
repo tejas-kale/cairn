@@ -6,6 +6,15 @@ final class EpisodeLogTests: XCTestCase {
     private let dec19 = CalendarDate(year: 2026, month: 12, day: 19)
     private let dec20 = CalendarDate(year: 2026, month: 12, day: 20)
 
+    func testEpisodeDateShowsYearOnlyOutsideCurrentYear() throws {
+        let previous = CalendarDate(year: 2025, month: 12, day: 28)
+        let style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        XCTAssertEqual(previous.shortDisplay(relativeTo: dec18),
+                       try XCTUnwrap(previous.date()).formatted(style.year()))
+        XCTAssertEqual(dec20.shortDisplay(relativeTo: dec18),
+                       try XCTUnwrap(dec20.date()).formatted(style))
+    }
+
     private func watching(
         boundedRun: Bool? = nil,
         counts: [Int: Int] = [:],
