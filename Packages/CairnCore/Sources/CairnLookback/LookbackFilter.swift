@@ -113,5 +113,6 @@ public struct LookbackFilter: Hashable, Sendable {
         guard !q.isEmpty else { return true }
         return piece.title.localizedCaseInsensitiveContains(q)
             || piece.site.localizedCaseInsensitiveContains(q)
+            || piece.siteName.localizedCaseInsensitiveContains(q)
     }
 }

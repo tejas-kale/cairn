@@ -658,16 +658,18 @@ private struct PieceRowView: View {
                     .padding(.vertical, 1.5)
                     .background(badgeBackground, in: Capsule())
 
-                Text(piece.title)
-                    .font(.callout)
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(piece.title)
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
 
-                Text("· \(piece.site) · \(piece.sourceNames)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    Text(piece.siteName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
 
                 Spacer(minLength: 0)
             }

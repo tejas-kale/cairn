@@ -149,6 +149,11 @@ final class LookbackFilterTests: XCTestCase {
         XCTAssertEqual(siteYear.undatedCompletions, [])
         XCTAssertEqual(siteYear.undatedPieces.map(\.title), ["Other Essay"])
 
+        // The name shown on the row finds the same pieces as the domain.
+        let siteNameFilter = LookbackFilter(yearChoice: .year(2026), query: "the economist")
+        let siteNameYear = LookbackBuilder.buildYear(2026, from: items, pieces: pieces, filter: siteNameFilter, today: today)
+        XCTAssertEqual(siteNameYear.totalPieceCount, 5)
+
         // 5. Combined type + query matching both item title and piece title ("dune")
         let combinedFilter = LookbackFilter(yearChoice: .year(2026), types: [.book], query: "dune")
         let combined = LookbackBuilder.buildYear(2026, from: items, pieces: pieces, filter: combinedFilter, today: today)

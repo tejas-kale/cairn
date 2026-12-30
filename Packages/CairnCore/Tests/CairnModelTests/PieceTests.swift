@@ -35,6 +35,27 @@ final class PieceTests: XCTestCase {
         XCTAssertEqual(noLink.site, "(no link)")
     }
 
+    func testSiteNameShowsFamiliarNamesAndKeepsUnrecognisedDomains() {
+        func siteName(_ link: String?) -> String {
+            Piece(
+                id: "clipping:1",
+                title: "A Piece",
+                sourceURL: link.flatMap(URL.init(string:)),
+                kind: .article,
+                finishedAt: nil,
+                origin: .clippings(URL(fileURLWithPath: "/note.md"))
+            ).siteName
+        }
+
+        XCTAssertEqual(siteName("https://youtube.com/watch?v=123"), "YouTube")
+        XCTAssertEqual(siteName("https://m.youtube.com/watch?v=123"), "YouTube")
+        XCTAssertEqual(siteName("https://youtu.be/123"), "YouTube")
+        XCTAssertEqual(siteName("https://www.economist.com/finance"), "The Economist")
+        XCTAssertEqual(siteName("https://simonwillison.net/2026"), "simonwillison.net")
+        XCTAssertEqual(siteName("https://notyoutube.com/1"), "notyoutube.com")
+        XCTAssertEqual(siteName(nil), "(no link)")
+    }
+
     func testPieceKindAndOriginCases() {
         XCTAssertEqual(PieceKind.allCases, [.article, .video, .episode])
         XCTAssertEqual(PieceKind.article.displayName, "Article")

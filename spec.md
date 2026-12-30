@@ -246,7 +246,7 @@ Source: [What the look-back history looks like](https://github.com/tejas-kale/ca
 **On open:** the current year, with today selected.
 
 **Detail below the calendars**
-- Clicking a day shows its full date, its completions as covers and its pieces as a list (kind, title, site, source). Beside them is a summary of that month: covers, the article, video and episode split, and the top sites.
+- Clicking a day shows its full date, its completions as covers and its pieces as a list (kind, title, and the site name under the title). Beside them is a summary of that month: covers, the article, video and episode split, and the top sites.
 - Clicking a month name opens the whole month.
 
 **Toolbar**
